@@ -85,6 +85,25 @@ test('plan lista apenas plugins empacotados no staging', (t) => {
   );
 });
 
+test('staging sem plugins não remove os plugins instalados', (t) => {
+  const { projectDir, stagingDir, backupDir } = fixture(t);
+
+  rmSync(join(stagingDir, 'plugins'), { recursive: true, force: true });
+
+  const swapper = createCodeSwapper({ projectDir });
+  const plan = swapper.plan(stagingDir);
+
+  assert.deepEqual(
+    plan.entries.map((entry) => entry.path),
+    ['package.json', 'package-lock.json', 'src'],
+  );
+
+  swapper.apply({ stagingDir, backupDir });
+
+  assert.equal(readFileSync(join(projectDir, 'plugins/ping/plugin.json'), 'utf8'), '{"id":"ping"}');
+  assert.equal(readFileSync(join(projectDir, 'plugins/mine/plugin.json'), 'utf8'), '{"id":"mine"}');
+});
+
 test('apply e restore caem para copy+remove quando rename falha com EXDEV', (t) => {
   const { projectDir, stagingDir, backupDir } = fixture(t);
   let renameCalls = 0;
