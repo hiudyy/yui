@@ -15,6 +15,7 @@ import { DEBUG_EVENT_NAMES, RAW_EVENT_NAMES, extractGroupJid, normalizeEvent } f
 import { canRunCommand } from './permissions.js';
 import { createScheduler } from './scheduler.js';
 import { DEFAULT_SETTINGS, createSettingsStore } from './settings.js';
+import { createUpdateCommand } from './update-command.js';
 import { runWithTimeout } from './timeout.js';
 import { code } from './ui.js';
 import { createWhatsAppFacade } from './whatsapp.js';
@@ -25,7 +26,10 @@ const CONFIG_COMMAND = 'config';
 const HELP_COMMAND = 'help';
 const HELP_ALIAS = 'ajuda';
 const MENU_COMMAND = 'menu';
+const UPDATE_COMMAND = 'update';
 const GROUP_SUFFIX = '@g.us';
+const DEFAULT_UPDATE_CHECK_MS = 30 * 60_000;
+const DEFAULT_UPDATE_INITIAL_MS = 2 * 60_000;
 
 export const PLUGIN_STATUS = Object.freeze({
   disabled: 'disabled',
@@ -76,7 +80,15 @@ function toPublic(record) {
  * Owns plugin lifecycle and command dispatch.
  * Depends on an injected raw WhatsApp client and resolved config.
  */
-export function createPluginHost({ client, config = {}, logger, now = Date.now, loadPluginsFn = loadPlugins } = {}) {
+export function createPluginHost({
+  client,
+  config = {},
+  logger,
+  now = Date.now,
+  loadPluginsFn = loadPlugins,
+  updater = null,
+  requestRestart = null,
+} = {}) {
   if (!client || typeof client !== 'object') {
     throw new TypeError('createPluginHost: client é obrigatório.');
   }
@@ -96,6 +108,8 @@ export function createPluginHost({ client, config = {}, logger, now = Date.now, 
     ownerJids: Object.freeze([...(config.ownerJids ?? [])]),
     ownerName: config.ownerName ?? DEFAULT_SETTINGS.ownerName,
     botName: config.botName ?? DEFAULT_SETTINGS.botName,
+    updateChannel: config.updateChannel ?? DEFAULT_SETTINGS.updateChannel,
+    updateMode: config.updateMode ?? DEFAULT_SETTINGS.updateMode,
   });
   const rawSubscriptions = [];
 
@@ -132,6 +146,9 @@ export function createPluginHost({ client, config = {}, logger, now = Date.now, 
   let db = null;
   let settings = null;
   let settingsAdmin = null;
+  let updateCommand = null;
+  let updateTimer = null;
+  let notifiedUpdate = null;
   let watcher = null;
   let connectionOpened = false;
   let started = false;
@@ -401,6 +418,109 @@ export function createPluginHost({ client, config = {}, logger, now = Date.now, 
       });
   }
 
+  function updateNotification(result, channel) {
+    const label = result.tag ?? result.latest ?? result.version ?? '?';
+
+    return [
+      '🔄 *Atualização disponível*',
+      '',
+      `• *Canal:* ${channel}`,
+      `• *Atual:* ${result.current}`,
+      `• *Nova:* ${label}`,
+      '',
+      `Envie ${code(`${currentPrefix()}update`)} para instalar.`,
+    ].join('\n');
+  }
+
+  async function notifyOwners(text) {
+    const owners = currentSettings().ownerJids;
+
+    for (const jid of owners) {
+      try {
+        await client.message.send(jid, text);
+      } catch (error) {
+        logger?.warn?.(`[update] falha ao avisar ${jid}: ${error.message}`);
+      }
+    }
+  }
+
+  async function runUpdateTick() {
+    if (!updater || !settings) return;
+
+    const mode = currentSettings().updateMode;
+
+    if (mode === 'manual') return;
+
+    const channel = currentSettings().updateChannel === 'beta' ? 'beta' : 'stable';
+
+    let result;
+
+    try {
+      result = await updater.check({ channel });
+    } catch (error) {
+      logger?.warn?.(`[update] verificação falhou: ${error.message}`);
+      return;
+    }
+
+    if (!result || result.upToDate || result.unavailable) return;
+
+    const key = `${channel}:${result.tag ?? result.latest ?? result.version}`;
+    const canAuto = mode === 'auto' && typeof requestRestart === 'function';
+
+    if (!canAuto) {
+      if (notifiedUpdate === key) return;
+
+      notifiedUpdate = key;
+      await notifyOwners(updateNotification(result, channel));
+
+      return;
+    }
+
+    try {
+      const applied = await updater.apply({
+        channel,
+        beforeBackup: () => db?.checkpoint?.(),
+      });
+
+      if (!applied.updated) return;
+
+      await notifyOwners(
+        `✅ Atualização ${applied.from} → ${applied.to} instalada. Reiniciando para aplicar...`,
+      );
+
+      requestRestart();
+    } catch (error) {
+      logger?.error?.(`[update] atualização automática falhou: ${error.message}`);
+    }
+  }
+
+  function stopUpdateWatcher() {
+    if (updateTimer === null) return;
+
+    clearInterval(updateTimer);
+    updateTimer = null;
+  }
+
+  function startUpdateWatcher() {
+    if (!updater || updateTimer !== null) return;
+
+    const interval = Number.isFinite(config.updateCheckIntervalMs)
+      ? config.updateCheckIntervalMs
+      : DEFAULT_UPDATE_CHECK_MS;
+    const initial = Number.isFinite(config.updateInitialCheckMs)
+      ? config.updateInitialCheckMs
+      : DEFAULT_UPDATE_INITIAL_MS;
+
+    updateTimer = setTimeout(() => {
+      updateTimer = setInterval(() => {
+        void runUpdateTick();
+      }, interval);
+      updateTimer.unref?.();
+      void runUpdateTick();
+    }, initial);
+    updateTimer.unref?.();
+  }
+
   async function start() {
     if (started) return;
 
@@ -408,6 +528,17 @@ export function createPluginHost({ client, config = {}, logger, now = Date.now, 
     db = openPluginDatabase({ path: dbPath, now });
     settings = createSettingsStore({ db, defaults: settingsDefaults, onChange: emitSettingsChanged, now });
     settingsAdmin = createSettingsAdmin({ settings, downloadMedia });
+    updateCommand = createUpdateCommand({
+      updater,
+      getOwnerJids: () => currentSettings().ownerJids,
+      getChannel: () => currentSettings().updateChannel,
+      setChannel: (channel) => settings.set('update_channel', channel),
+      getMode: () => currentSettings().updateMode,
+      requestRestart,
+      beforeBackup: () => db?.checkpoint?.(),
+      prefix: currentPrefix,
+      logger,
+    });
     subscribeToClientEvents();
 
     const { plugins: loaded, errors } = await loadPluginsFn(pluginsDir, { logger });
@@ -450,6 +581,7 @@ export function createPluginHost({ client, config = {}, logger, now = Date.now, 
 
   async function notifyConnectionOpen() {
     connectionOpened = true;
+    startUpdateWatcher();
 
     for (const record of plugins.values()) {
       if (record.status !== PLUGIN_STATUS.loaded) continue;
@@ -623,6 +755,14 @@ export function createPluginHost({ client, config = {}, logger, now = Date.now, 
       });
     }
 
+    if (parsed.name === UPDATE_COMMAND) {
+      return updateCommand?.run({
+        tokens: parsed.tokens,
+        senderJids: senderJids(sender),
+        reply,
+      }) ?? null;
+    }
+
     const entry = commands.resolve(parsed.name);
 
     if (!entry) {
@@ -767,6 +907,19 @@ export function createPluginHost({ client, config = {}, logger, now = Date.now, 
         args: null,
         scope: 'both',
         permission: 'everyone',
+        hidden: false,
+      }),
+      Object.freeze({
+        name: UPDATE_COMMAND,
+        aliases: Object.freeze([]),
+        description: 'Atualiza o bot pelo GitHub (dono).',
+        tutorial: `Baixa a versão nova direto do GitHub, faz backup e reinicia. Envie ${currentPrefix()}update help para ver todas as opções (check, status, beta, rollback).`,
+        menu: 'dono',
+        usage: `${currentPrefix()}update <check|status|beta|stable|rollback>`,
+        examples: Object.freeze([]),
+        args: null,
+        scope: 'both',
+        permission: 'owner',
         hidden: false,
       }),
     ];
@@ -922,7 +1075,9 @@ export function createPluginHost({ client, config = {}, logger, now = Date.now, 
   }
 
   function close() {
+    stopUpdateWatcher();
     settingsAdmin = null;
+    updateCommand = null;
     settings = null;
 
     try {

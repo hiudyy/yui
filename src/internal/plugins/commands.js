@@ -1,4 +1,4 @@
-export const RESERVED_COMMAND_NAMES = Object.freeze(['plugins', 'config', 'help', 'ajuda', 'menu']);
+export const RESERVED_COMMAND_NAMES = Object.freeze(['plugins', 'config', 'help', 'ajuda', 'menu', 'update']);
 
 const MENU_PATTERN = /^[\p{L}0-9]{1,24}$/u;
 

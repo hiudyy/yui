@@ -131,7 +131,7 @@ test('campos conhecidos', () => {
   }
 
   assert.equal(isSettingField('nope'), false);
-  assert.deepEqual(SETTING_FIELDS, ['prefix', 'unknown_command', 'owner', 'owner_name', 'bot_name', 'cooldown_notice', 'menu_media']);
+  assert.deepEqual(SETTING_FIELDS, ['prefix', 'unknown_command', 'owner', 'owner_name', 'bot_name', 'cooldown_notice', 'update_channel', 'update_mode', 'menu_media']);
   assert.equal(SETTING_KEYS.ownerJids, 'owner_jids');
   assert.equal(SETTING_KEYS.cooldownNotice, 'cooldown_notice');
 });

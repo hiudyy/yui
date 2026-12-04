@@ -514,6 +514,11 @@ export function openPluginDatabase({ path, now = Date.now } = {}) {
     return result.changes > 0;
   }
 
+  function checkpoint() {
+    assertOpen();
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  }
+
   function close() {
     if (closed) return;
     closed = true;
@@ -549,6 +554,7 @@ export function openPluginDatabase({ path, now = Date.now } = {}) {
     pluginConfigDelete,
     pluginConfigList,
     pluginConfigClear,
+    checkpoint,
     close,
   });
 }

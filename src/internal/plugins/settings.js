@@ -8,7 +8,12 @@ export const SETTING_KEYS = Object.freeze({
   botName: 'bot_name',
   unknownCommand: 'unknown_command',
   cooldownNotice: 'cooldown_notice',
+  updateChannel: 'update_channel',
+  updateMode: 'update_mode',
 });
+
+export const UPDATE_CHANNELS = Object.freeze(['stable', 'beta']);
+export const UPDATE_MODES = Object.freeze(['manual', 'notify', 'auto']);
 
 export const DEFAULT_SETTINGS = Object.freeze({
   commandPrefix: '!',
@@ -17,12 +22,24 @@ export const DEFAULT_SETTINGS = Object.freeze({
   botName: 'Yui',
   unknownCommand: 'ignore',
   cooldownNotice: 'ignore',
+  updateChannel: 'stable',
+  updateMode: 'manual',
 });
 
 /** Field name for the configurable menu photo/video (stored outside `_settings`). */
 export const MENU_MEDIA_FIELD = 'menu_media';
 
-export const SETTING_FIELDS = Object.freeze(['prefix', 'unknown_command', 'owner', 'owner_name', 'bot_name', 'cooldown_notice', MENU_MEDIA_FIELD]);
+export const SETTING_FIELDS = Object.freeze([
+  'prefix',
+  'unknown_command',
+  'owner',
+  'owner_name',
+  'bot_name',
+  'cooldown_notice',
+  'update_channel',
+  'update_mode',
+  MENU_MEDIA_FIELD,
+]);
 
 /** Internal `_settings` key for a pending ownership transfer (not a user field). */
 export const TRANSFER_PENDING_KEY = 'transfer_pending';
@@ -80,6 +97,20 @@ export const SETTING_META = Object.freeze({
     tip: 'Envie a foto/vídeo com essa legenda ou responda uma mídia com esse comando. O vídeo vira GIF.',
     rule: 'foto ou vídeo de até 16 MB',
   }),
+  update_channel: Object.freeze({
+    label: 'Canal de atualização',
+    description: 'De onde o bot baixa atualizações: stable (releases) ou beta (código do branch main).',
+    example: '!config set update_channel beta',
+    tip: 'Use beta só para testar: o código do main pode estar quebrado. O stable baixa apenas versões publicadas.',
+    rule: 'só aceita: stable ou beta',
+  }),
+  update_mode: Object.freeze({
+    label: 'Modo de atualização',
+    description: 'O que o bot faz quando encontra uma versão nova: manual, notify ou auto.',
+    example: '!config set update_mode notify',
+    tip: 'manual não faz nada; notify avisa o dono; auto instala e reinicia sozinho (precisa do supervisor).',
+    rule: 'só aceita: manual, notify ou auto',
+  }),
 });
 
 const MAX_PREFIX_LENGTH = 8;
@@ -128,6 +159,26 @@ function parseCooldownNotice(raw) {
 
   if (!UNKNOWN_COMMAND_VALUES.includes(value)) {
     throw new SettingsError('cooldown_notice deve ser ignore ou reply.');
+  }
+
+  return value;
+}
+
+function parseUpdateChannel(raw) {
+  const value = requireText(raw, 'update_channel').toLowerCase();
+
+  if (!UPDATE_CHANNELS.includes(value)) {
+    throw new SettingsError('update_channel deve ser stable ou beta.');
+  }
+
+  return value;
+}
+
+function parseUpdateMode(raw) {
+  const value = requireText(raw, 'update_mode').toLowerCase();
+
+  if (!UPDATE_MODES.includes(value)) {
+    throw new SettingsError('update_mode deve ser manual, notify ou auto.');
   }
 
   return value;
@@ -202,6 +253,8 @@ const PARSERS = Object.freeze({
   prefix: parsePrefix,
   unknown_command: parseUnknownCommand,
   cooldown_notice: parseCooldownNotice,
+  update_channel: parseUpdateChannel,
+  update_mode: parseUpdateMode,
   owner: parseOwner,
   owner_name: (raw) => parseName(raw, 'owner_name'),
   bot_name: (raw) => parseName(raw, 'bot_name'),
@@ -211,6 +264,8 @@ const FIELD_TO_KEY = Object.freeze({
   prefix: SETTING_KEYS.commandPrefix,
   unknown_command: SETTING_KEYS.unknownCommand,
   cooldown_notice: SETTING_KEYS.cooldownNotice,
+  update_channel: SETTING_KEYS.updateChannel,
+  update_mode: SETTING_KEYS.updateMode,
   owner: SETTING_KEYS.ownerJids,
   owner_name: SETTING_KEYS.ownerName,
   bot_name: SETTING_KEYS.botName,
@@ -245,6 +300,8 @@ export function resolveSettings(rows = {}, defaults = DEFAULT_SETTINGS) {
     botName: defaults.botName,
     unknownCommand: defaults.unknownCommand,
     cooldownNotice: defaults.cooldownNotice,
+    updateChannel: defaults.updateChannel ?? 'stable',
+    updateMode: defaults.updateMode ?? 'manual',
   };
 
   try {
@@ -261,6 +318,18 @@ export function resolveSettings(rows = {}, defaults = DEFAULT_SETTINGS) {
 
   try {
     settings.cooldownNotice = parseCooldownNotice(rows[SETTING_KEYS.cooldownNotice]);
+  } catch {
+    // Invalid or missing row: keep the default.
+  }
+
+  try {
+    settings.updateChannel = parseUpdateChannel(rows[SETTING_KEYS.updateChannel]);
+  } catch {
+    // Invalid or missing row: keep the default.
+  }
+
+  try {
+    settings.updateMode = parseUpdateMode(rows[SETTING_KEYS.updateMode]);
   } catch {
     // Invalid or missing row: keep the default.
   }

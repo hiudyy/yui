@@ -526,6 +526,8 @@ function isDefaultValue(field, settings, media = null) {
   if (field === 'prefix') return settings.commandPrefix === DEFAULT_SETTINGS.commandPrefix;
   if (field === 'unknown_command') return settings.unknownCommand === DEFAULT_SETTINGS.unknownCommand;
   if (field === 'cooldown_notice') return settings.cooldownNotice === DEFAULT_SETTINGS.cooldownNotice;
+  if (field === 'update_channel') return settings.updateChannel === DEFAULT_SETTINGS.updateChannel;
+  if (field === 'update_mode') return settings.updateMode === DEFAULT_SETTINGS.updateMode;
   if (field === 'owner') return (settings.ownerJids ?? []).length === 0;
   if (field === 'owner_name') return (settings.ownerName ?? null) === DEFAULT_SETTINGS.ownerName;
   if (field === 'bot_name') return settings.botName === DEFAULT_SETTINGS.botName;
@@ -545,6 +547,8 @@ function settingLine(field, settings, media = null) {
     const label = UNKNOWN_COMMAND_LABELS[settings.cooldownNotice] ?? settings.cooldownNotice;
     return `• *Aviso de cooldown:* ${label}${marker}`;
   }
+  if (field === 'update_channel') return `• *Canal de update:* ${code(settings.updateChannel)}${marker}`;
+  if (field === 'update_mode') return `• *Modo de update:* ${code(settings.updateMode)}${marker}`;
   if (field === 'owner') return `• *Dono:* ${formatOwner(settings.ownerJids)}`;
   if (field === 'owner_name') return `• *Nome do dono:* ${formatValue(settings.ownerName)}${marker}`;
   if (field === MENU_MEDIA_FIELD) return `• *Mídia do menu:* ${formatMenuMedia(media)}${marker}`;
@@ -673,6 +677,8 @@ function displaySettingValue(field, settings, media = null) {
   if (field === 'cooldown_notice') {
     return UNKNOWN_COMMAND_LABELS[settings.cooldownNotice] ?? settings.cooldownNotice;
   }
+  if (field === 'update_channel') return code(settings.updateChannel);
+  if (field === 'update_mode') return code(settings.updateMode);
   if (field === 'owner_name') return formatValue(settings.ownerName);
   if (field === MENU_MEDIA_FIELD) return formatMenuMedia(media);
   return formatValue(settings.botName);
