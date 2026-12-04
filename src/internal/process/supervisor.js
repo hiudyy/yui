@@ -7,6 +7,7 @@ import {
 import {
   computeRestartDelay,
   isStableRun,
+  isUpdateRestart,
   shouldRestart,
 } from './supervisor-policy.js';
 
@@ -104,6 +105,15 @@ export function createSupervisor({
 
       if (isStableRun(uptimeMs)) {
         restartCount = 0;
+      }
+
+      if (isUpdateRestart({ code }) && !stopping) {
+        // Intentional restart after an update: respawn at once and do not
+        // count it as instability (a broken update handles its own rollback
+        // through the boot failure counter).
+        logger.info('[supervisor] worker reiniciando para aplicar atualização...');
+        restartTimer = setTimer(startWorker, 0);
+        return;
       }
 
       if (!shouldRestart({ code })) {

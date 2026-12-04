@@ -25,6 +25,11 @@ export const config = Object.freeze({
   pluginsEnabled: Object.freeze(['*']),
   pluginsDisabled: Object.freeze([]),
   ownerJids: Object.freeze([]),
+  updateRepo: 'hiudyy/yui',
+  updateBranch: 'main',
+  updateDir: resolve('data/update'),
+  updateCheckIntervalMs: 30 * 60_000,
+  updateInitialCheckMs: 2 * 60_000,
 });
 
 export default config;
