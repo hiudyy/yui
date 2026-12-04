@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Instala dependências
+        run: npm ci
+
+      - name: Roda os testes
+        run: npm test
+
+      - name: Empacota o bot
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          ROOT="yui-${VERSION#v}"
+          mkdir -p "dist/${ROOT}"
+          cp -r src plugins package.json package-lock.json "dist/${ROOT}/"
+          tar -czf "dist/yui-${VERSION}.tar.gz" -C dist "${ROOT}"
+          (cd dist && sha256sum "yui-${VERSION}.tar.gz" > SHA256SUMS.txt)
+
+      - name: Publica a release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/yui-${{ github.ref_name }}.tar.gz
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
