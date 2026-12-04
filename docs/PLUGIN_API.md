@@ -2,9 +2,7 @@
 
 > Status: **Fases A–D concluídas**. Comandos, eventos, config por plugin, fachada
 > completa do WhatsApp, migrations, hot reload, circuit breaker e admin completo
-> funcionam de ponta a ponta. O plano detalhado (v1 + v2) está em
-> [`PLUGIN_API.md`](PLUGIN_API.md) e
-> [`PLUGIN_API.md`](PLUGIN_API.md).
+> funcionam de ponta a ponta.
 
 ## Import
 
@@ -248,7 +246,7 @@ ctx.events.on('bot.settings.changed', async ({ settings }) => { /* ... */ });
 - Falhas consecutivas (comandos + eventos): 5 → plugin `paused` por 5 min, retoma sozinho.
 - Estado por grupo: normalizados só chegam se o plugin estiver habilitado no grupo (`!plugins group`); `raw` sempre entrega.
 
-Eventos normalizados: `message.received`, `message.sent`, `message.receipt`, `presence.update`, `chatstate.update`, `call.received`, `group.participants.add/remove/promote/demote/invite`, `group.updated`, `group.created/deleted`, `connection.open/close`, `history.sync`, `offline.resume`. Payloads completos em `docs/PLUGIN_API.md` §8.2.
+Eventos normalizados: `message.received`, `message.sent`, `message.receipt`, `presence.update`, `chatstate.update`, `call.received`, `group.participants.add/remove/promote/demote/invite`, `group.updated`, `group.created/deleted`, `connection.open/close`, `history.sync`, `offline.resume`. Payloads documentados por tipo no código-fonte (`src/internal/plugins/normalizer.js`).
 
 ## Banco de dados
 

@@ -6,9 +6,6 @@ Bot Node.js usando [`zapo-js`](https://www.npmjs.com/package/zapo-js). Ele conec
 
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — visão geral, topologia de processos, fluxos, resiliência e contratos.
 - [`src/internal/README.md`](src/internal/README.md) — mapa dos módulos internos e invariantes que não podem quebrar.
-- [`docs/PLUGIN_API.md`](docs/PLUGIN_API.md) — plano do sistema de plugins (base v1).
-- [`docs/PLUGIN_API.md`](docs/PLUGIN_API.md) — evolução v2 (config por plugin, API completa, admin).
-- [`docs/PLUGIN_API.md`](docs/PLUGIN_API.md) — referência da API de plugins.
 - [`docs/PLUGIN_API.md`](docs/PLUGIN_API.md) — referência da API de plugins.
 
 ## Requisitos
