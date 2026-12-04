@@ -187,7 +187,7 @@ const PLUGIN_TUTORIALS = Object.freeze({
   }),
   updates: Object.freeze({
     title: 'Ver atualizações dos plugins',
-    body: 'Consulta o GitHub ou GitLab de cada plugin que declara uma fonte e mostra quais têm versão nova. Plugins sem fonte são ignorados.',
+    body: 'Consulta o GitHub ou GitLab de cada plugin que declara uma fonte e mostra quais têm versão nova. Plugins sem fonte são ignorados. Os plugins oficiais ficam em github.com/hiudyy/yui-plugins.',
     usage: 'plugins updates',
   }),
   update: Object.freeze({
@@ -198,9 +198,9 @@ const PLUGIN_TUTORIALS = Object.freeze({
   }),
   source: Object.freeze({
     title: 'Configurar a fonte de um plugin',
-    body: 'Define de onde o plugin é atualizado. Aceita link do GitHub ou GitLab. Para monorepos com vários plugins, use #path=subpasta (e opcionalmente #ref=branch).',
+    body: 'Define de onde o plugin é atualizado. Aceita link do GitHub ou GitLab. Para monorepos com vários plugins, use #path=subpasta (e opcionalmente #ref=branch). Os plugins oficiais ficam em github.com/hiudyy/yui-plugins.',
     usage: 'plugins source <id> <url>',
-    example: 'plugins source ping https://github.com/dono/repo#path=plugins/ping',
+    example: 'plugins source ping https://github.com/hiudyy/yui-plugins#path=plugins/ping',
   }),
   group: Object.freeze({
     title: 'Ligar ou desligar num grupo',
