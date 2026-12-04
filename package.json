@@ -1,0 +1,25 @@
+{
+  "name": "yui-ping-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bot WhatsApp mínimo com zapo-js que responde pong ao comando !ping",
+  "type": "module",
+  "exports": {
+    ".": "./src/start.js",
+    "./plugin": "./src/plugin-api.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node src/internal/process/supervisor.js",
+    "start:worker": "node src/start.js",
+    "dev": "node --watch src/start.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@zapo-js/store-sqlite": "1.3.0",
+    "qrcode-terminal": "0.12.0",
+    "zapo-js": "1.12.2"
+  }
+}
