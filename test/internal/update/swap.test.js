@@ -84,3 +84,51 @@ test('plan lista apenas plugins empacotados no staging', (t) => {
     ['package.json', 'package-lock.json', 'plugins/ping', 'src'],
   );
 });
+
+test('apply e restore caem para copy+remove quando rename falha com EXDEV', (t) => {
+  const { projectDir, stagingDir, backupDir } = fixture(t);
+  let renameCalls = 0;
+  const swapper = createCodeSwapper({
+    projectDir,
+    renameFn: () => {
+      renameCalls += 1;
+
+      const error = new Error('cross-device link');
+      error.code = 'EXDEV';
+      throw error;
+    },
+  });
+
+  swapper.apply({ stagingDir, backupDir });
+
+  assert.ok(renameCalls > 0);
+  assert.equal(readFileSync(join(projectDir, 'package.json'), 'utf8'), '{"version":"2.0.0"}');
+  assert.equal(readFileSync(join(projectDir, 'src/start.js'), 'utf8'), '// v2');
+  assert.equal(readFileSync(join(backupDir, 'code/src/start.js'), 'utf8'), '// v1');
+
+  swapper.restore({ backupDir });
+
+  assert.equal(readFileSync(join(projectDir, 'package.json'), 'utf8'), '{"version":"1.0.0"}');
+  assert.equal(readFileSync(join(projectDir, 'src/start.js'), 'utf8'), '// v1');
+  assert.equal(readFileSync(join(projectDir, 'plugins/ping/plugin.json'), 'utf8'), '{"id":"ping"}');
+});
+
+test('apply propaga erros de rename que não sejam EXDEV', (t) => {
+  const { projectDir, stagingDir, backupDir } = fixture(t);
+  const swapper = createCodeSwapper({
+    projectDir,
+    renameFn: () => {
+      const error = new Error('sem permissão');
+      error.code = 'EACCES';
+      throw error;
+    },
+  });
+
+  assert.throws(() => swapper.apply({ stagingDir, backupDir }), /sem permissão/);
+  assert.equal(readFileSync(join(projectDir, 'package.json'), 'utf8'), '{"version":"1.0.0"}');
+});
+
+test('createCodeSwapper valida renameFn e copyFn', () => {
+  assert.throws(() => createCodeSwapper({ projectDir: '/tmp/yui-swap-check', renameFn: 'x' }), /renameFn/);
+  assert.throws(() => createCodeSwapper({ projectDir: '/tmp/yui-swap-check', copyFn: null }), /copyFn/);
+});

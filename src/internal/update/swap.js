@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MANIFEST_FILE = 'manifest.json';
@@ -29,9 +29,15 @@ function writeManifest(backupDir, manifest) {
  * and user-installed plugins are never touched. Old files are moved into
  * the backup directory, so a rollback needs no network.
  */
-export function createCodeSwapper({ projectDir } = {}) {
+export function createCodeSwapper({ projectDir, renameFn = renameSync, copyFn = cpSync } = {}) {
   if (typeof projectDir !== 'string' || projectDir === '') {
     throw new TypeError('createCodeSwapper: projectDir é obrigatório.');
+  }
+  if (typeof renameFn !== 'function') {
+    throw new TypeError('createCodeSwapper: renameFn deve ser uma função.');
+  }
+  if (typeof copyFn !== 'function') {
+    throw new TypeError('createCodeSwapper: copyFn deve ser uma função.');
   }
 
   function bundledPluginIds(stagingDir) {
@@ -55,15 +61,30 @@ export function createCodeSwapper({ projectDir } = {}) {
     return { entries };
   }
 
+  /**
+   * Moves a path with rename, falling back to copy + remove when the source
+   * and destination live on different filesystems (EXDEV). Keeps apply and
+   * restore working when staging or backups sit on another mount.
+   */
+  function movePath(from, to) {
+    mkdirSync(join(to, '..'), { recursive: true });
+
+    try {
+      renameFn(from, to);
+    } catch (error) {
+      if (error?.code !== 'EXDEV') throw error;
+
+      copyFn(from, to, { recursive: true });
+      rmSync(from, { recursive: true, force: true });
+    }
+  }
+
   function moveToBackup(name, backupDir) {
     const current = join(projectDir, name);
 
     if (!existsSync(current)) return false;
 
-    const target = join(backupDir, 'code', name);
-
-    mkdirSync(join(target, '..'), { recursive: true });
-    renameSync(current, target);
+    movePath(current, join(backupDir, 'code', name));
 
     return true;
   }
@@ -73,10 +94,7 @@ export function createCodeSwapper({ projectDir } = {}) {
 
     if (!existsSync(staged)) return false;
 
-    const target = join(projectDir, name);
-
-    mkdirSync(join(target, '..'), { recursive: true });
-    renameSync(staged, target);
+    movePath(staged, join(projectDir, name));
 
     return true;
   }
@@ -122,8 +140,7 @@ export function createCodeSwapper({ projectDir } = {}) {
         const saved = join(backupDir, 'code', entry.path);
 
         if (existsSync(saved)) {
-          mkdirSync(join(current, '..'), { recursive: true });
-          renameSync(saved, current);
+          movePath(saved, current);
         }
       }
     }

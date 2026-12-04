@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { isNewerVersion, satisfiesNodeEngine } from './version.js';
 import { downloadArchive, fetchChecksum, resolveBranchHead, resolveStableRelease, sha256Hex } from './source.js';
@@ -44,6 +43,8 @@ export function createUpdater({
   statePath,
   updateDir,
   hasIpc = typeof process.send === 'function',
+  swapper = null,
+  backups: backupsOverride = null,
 } = {}) {
   if (typeof projectDir !== 'string' || projectDir === '') {
     throw new TypeError('createUpdater: projectDir é obrigatório.');
@@ -54,8 +55,22 @@ export function createUpdater({
 
   const dataUpdateDir = updateDir ?? join(projectDir, 'data', 'update');
   const state = createStateStore({ filePath: statePath ?? join(dataUpdateDir, 'state.json'), now });
-  const backups = createBackupManager({ projectDir, updateDir: dataUpdateDir, now });
-  const swapper = createCodeSwapper({ projectDir });
+  const backups = backupsOverride ?? createBackupManager({ projectDir, updateDir: dataUpdateDir, now });
+  const codeSwapper = swapper ?? createCodeSwapper({ projectDir });
+
+  /**
+   * Staging lives inside `data/update` so the swap is a same-filesystem
+   * rename. Using the OS temp dir breaks on systems where /tmp is a
+   * different device (EXDEV).
+   */
+  function createStagingDir() {
+    const dir = join(dataUpdateDir, 'staging');
+
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+
+    return dir;
+  }
 
   function currentVersion() {
     return readProjectVersion(projectDir);
@@ -132,7 +147,22 @@ export function createUpdater({
     const target = await resolveTarget({ channel, etag });
 
     if (target.notModified) {
-      return { upToDate: true, channel, latest: lastCheck?.latest ?? currentVersion(), current: currentVersion() };
+      const current = currentVersion();
+      const installed = state.read().installed;
+      const latest = lastCheck?.latest ?? current;
+      const upToDate = channel === 'stable'
+        ? !isNewerVersion(latest, current)
+        : Boolean(lastCheck?.sha) && lastCheck.sha === installed?.sha;
+
+      return {
+        upToDate,
+        notModified: true,
+        channel,
+        latest,
+        tag: lastCheck?.tag ?? null,
+        sha: lastCheck?.sha ?? null,
+        current,
+      };
     }
 
     if (target.unavailable) {
@@ -141,7 +171,14 @@ export function createUpdater({
 
     state.update((current) => ({
       ...current,
-      lastCheck: { at: now(), channel, latest: target.version, etag: target.etag ?? null },
+      lastCheck: {
+        at: now(),
+        channel,
+        latest: target.version,
+        tag: target.tag ?? null,
+        sha: target.sha ?? null,
+        etag: target.etag ?? null,
+      },
     }));
 
     const installed = state.read().installed;
@@ -200,7 +237,9 @@ export function createUpdater({
 
       const expectedSha = await resolveChecksum(target);
       const download = await downloadArchive({ url: target.downloadUrl, fetchFn, expectedSha256: expectedSha });
-      const stagingDir = mkdtempSync(join(tmpdir(), 'yui-update-'));
+      // Staging MUST live on the same filesystem as the project: renaming from
+      // /tmp (tmpfs) into the project fails with EXDEV on many systems.
+      const stagingDir = createStagingDir();
 
       let pkg;
       let depsChanged;
@@ -215,6 +254,7 @@ export function createUpdater({
       }
 
       const from = currentVersion();
+      const to = channel === 'beta' ? target.tag : (pkg.version ?? target.version);
 
       // The database may still have a hot WAL; let the caller checkpoint it
       // before the file copy so the backup is self-consistent.
@@ -228,27 +268,21 @@ export function createUpdater({
 
       const backup = backups.create({ version: from });
 
-      try {
-        swapper.apply({ stagingDir, backupDir: backup.dir });
-      } catch (error) {
-        rmSync(stagingDir, { recursive: true, force: true });
-        throw new UpdateError(`falha ao aplicar os arquivos: ${error.message}`, { step: 'swap' });
-      }
-
-      rmSync(stagingDir, { recursive: true, force: true });
-
-      if (depsChanged) {
+      function fail(error) {
         try {
-          runNpmCi();
-        } catch (error) {
-          // Without a consistent node_modules the next boot would fail.
-          swapper.restore({ backupDir: backup.dir });
-          throw error;
+          codeSwapper.restore({ backupDir: backup.dir });
+        } catch {
+          // The manifest is written before any move, so this normally works.
         }
+
+        state.update((s) => ({ ...s, pending: null }));
+        rmSync(stagingDir, { recursive: true, force: true });
+
+        return error;
       }
 
-      const to = channel === 'beta' ? target.tag : (pkg.version ?? target.version);
-
+      // Record `pending` before touching the tree: if the process dies during
+      // the swap or npm ci, the next boot knows how to roll back.
       state.update((current) => ({
         ...current,
         pending: {
@@ -262,6 +296,23 @@ export function createUpdater({
           attempts: 0,
         },
       }));
+
+      try {
+        codeSwapper.apply({ stagingDir, backupDir: backup.dir });
+      } catch (error) {
+        throw fail(new UpdateError(`falha ao aplicar os arquivos: ${error.message}`, { step: 'swap' }));
+      }
+
+      rmSync(stagingDir, { recursive: true, force: true });
+
+      if (depsChanged) {
+        try {
+          runNpmCi();
+        } catch (error) {
+          // Without a consistent node_modules the next boot would fail.
+          throw fail(error);
+        }
+      }
 
       return {
         updated: true,
@@ -305,12 +356,27 @@ export function createUpdater({
 
     if (attempts >= BOOT_FAILURE_ROLLBACK_LIMIT) {
       // Migrations never go down: code and data travel back together.
-      swapper.restore({ backupDir: pending.backupDir });
-
       try {
-        backups.restore({ backupDir: pending.backupDir });
-      } catch {
-        // Data restore is best effort; code rollback is the critical part.
+        codeSwapper.restore({ backupDir: pending.backupDir });
+
+        try {
+          backups.restore({ backupDir: pending.backupDir });
+        } catch {
+          // Data restore is best effort; code rollback is the critical part.
+        }
+      } catch (error) {
+        // Corrupt/missing backup: never trap the bot in a boot loop. Clear the
+        // pending update and let the current tree try to start.
+        state.update((s) => ({ ...s, pending: null }));
+
+        return {
+          rolledBack: false,
+          action: 'rollback-failed',
+          error,
+          from: pending.to,
+          to: pending.from,
+          backupDir: pending.backupDir,
+        };
       }
 
       state.update((s) => ({
@@ -383,7 +449,7 @@ export function createUpdater({
 
     if (!backupDir) throw new UpdateError('Nenhum backup disponível para rollback.');
 
-    swapper.restore({ backupDir });
+    codeSwapper.restore({ backupDir });
 
     try {
       backups.restore({ backupDir });

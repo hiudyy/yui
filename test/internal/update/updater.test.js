@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildTarGz } from '../../helpers/tar-fixture.js';
 import { sha256Hex } from '../../../src/internal/update/source.js';
 import { createUpdater } from '../../../src/internal/update/updater.js';
+import { createCodeSwapper } from '../../../src/internal/update/swap.js';
 
 function createProject(t, { version = '1.0.0' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'yui-updater-'));
@@ -93,7 +94,7 @@ function fetchFor({ release, commit, archive, status = 200 }) {
   };
 }
 
-function makeUpdater(t, projectDir, { fetchFn, spawn = () => ({ status: 0 }), hasIpc = true } = {}) {
+function makeUpdater(t, projectDir, { fetchFn, spawn = () => ({ status: 0 }), hasIpc = true, swapper = null } = {}) {
   return createUpdater({
     projectDir,
     repo: 'hiudyy/yui',
@@ -101,6 +102,7 @@ function makeUpdater(t, projectDir, { fetchFn, spawn = () => ({ status: 0 }), ha
     fetchFn,
     spawn,
     hasIpc,
+    swapper,
   });
 }
 
@@ -263,3 +265,113 @@ test('lock impede dois updates simultâneos', async (t) => {
 
   await first;
 });
+
+test('falha na troca de código restaura a árvore original e limpa pending', async (t) => {
+  const projectDir = createProject(t);
+  const archive = stagedArchive('2.0.0');
+  const real = createCodeSwapper({ projectDir });
+  const swapper = {
+    apply(args) {
+      real.apply(args);
+      throw new Error('falha simulada no swap');
+    },
+    restore: real.restore,
+  };
+  const updater = makeUpdater(t, projectDir, {
+    fetchFn: fetchFor({ release: stableRelease('2.0.0', archive), archive }),
+    swapper,
+  });
+
+  await assert.rejects(() => updater.apply({ channel: 'stable' }), /aplicar os arquivos/);
+
+  assert.equal(JSON.parse(readFileSync(join(projectDir, 'package.json'), 'utf8')).version, '1.0.0');
+  assert.equal(readFileSync(join(projectDir, 'src/start.js'), 'utf8'), '// v1');
+  assert.equal(readFileSync(join(projectDir, 'plugins/ping/plugin.json'), 'utf8'), '{"id":"ping"}');
+  assert.equal(updater.status().pending, null);
+  assert.equal(existsSync(join(projectDir, 'data/update/staging')), false);
+});
+
+test('apply usa data/update/staging e descarta restos de tentativas antigas', async (t) => {
+  const projectDir = createProject(t);
+  const archive = stagedArchive('2.0.0');
+  const staging = join(projectDir, 'data/update/staging');
+
+  mkdirSync(staging, { recursive: true });
+  writeFileSync(join(staging, 'resto.txt'), 'lixo de uma tentativa anterior');
+
+  const updater = makeUpdater(t, projectDir, {
+    fetchFn: fetchFor({ release: stableRelease('2.0.0', archive), archive }),
+  });
+
+  await updater.apply({ channel: 'stable' });
+
+  assert.equal(existsSync(staging), false);
+  assert.equal(existsSync(join(projectDir, 'resto.txt')), false);
+});
+
+test('check no 304 reutiliza o cache e ainda detecta versão nova', async (t) => {
+  const projectDir = createProject(t);
+  const archive = stagedArchive('2.0.0');
+  const etags = [];
+  let calls = 0;
+  const fetchFn = async (url, options = {}) => {
+    if (!url.includes('/releases/latest')) return binaryResponse(archive);
+
+    calls += 1;
+    etags.push(options.headers?.['if-none-match'] ?? null);
+
+    if (calls === 1) return jsonResponse(stableRelease('2.0.0', archive), { etag: 'W/"rel-1"' });
+
+    return { ok: false, status: 304, headers: new Headers(), json: async () => ({}), text: async () => '' };
+  };
+  const updater = makeUpdater(t, projectDir, { fetchFn });
+
+  const first = await updater.check({ channel: 'stable' });
+  const second = await updater.check({ channel: 'stable' });
+
+  assert.equal(first.upToDate, false);
+  assert.equal(second.notModified, true);
+  assert.equal(second.upToDate, false);
+  assert.equal(second.latest, '2.0.0');
+  assert.equal(second.tag, 'v2.0.0');
+  assert.equal(etags[0], null);
+  assert.equal(etags[1], 'W/"rel-1"');
+});
+
+test('check beta no 304 compara o SHA cacheado com o instalado', async (t) => {
+  const projectDir = createProject(t);
+  const archive = stagedArchive('2.0.0');
+  const sha = '0123456789abcdef0123456789abcdef01234567';
+  let commitCalls = 0;
+  const fetchFn = async (url) => {
+    if (url.includes('/commits/')) {
+      commitCalls += 1;
+
+      if (commitCalls === 3) {
+        return { ok: false, status: 304, headers: new Headers(), json: async () => ({}), text: async () => '' };
+      }
+
+      return jsonResponse(
+        { sha, commit: { message: 'feat', committer: { date: '2026-03-03T00:00:00Z' } } },
+        { etag: 'W/"commit-1"' },
+      );
+    }
+
+    return binaryResponse(archive);
+  };
+  const updater = makeUpdater(t, projectDir, { fetchFn });
+
+  const first = await updater.check({ channel: 'beta' });
+
+  assert.equal(first.upToDate, false);
+
+  await updater.apply({ channel: 'beta' });
+  updater.confirmBoot();
+
+  const cached = await updater.check({ channel: 'beta' });
+
+  assert.equal(cached.notModified, true);
+  assert.equal(cached.upToDate, true);
+  assert.equal(cached.sha, sha);
+});
+

@@ -59,6 +59,8 @@ function normalizeLastCheck(raw) {
     at: Number.isFinite(raw.at) ? raw.at : null,
     channel: raw.channel === 'beta' ? 'beta' : 'stable',
     latest: typeof raw.latest === 'string' ? raw.latest : null,
+    tag: typeof raw.tag === 'string' ? raw.tag : null,
+    sha: typeof raw.sha === 'string' ? raw.sha : null,
     etag: typeof raw.etag === 'string' ? raw.etag : null,
   };
 }
