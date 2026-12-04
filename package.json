@@ -1,6 +1,6 @@
 {
   "name": "yui-ping-bot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Base do bot Yui para WhatsApp com zapo-js e sistema de plugins",
   "type": "module",
