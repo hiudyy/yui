@@ -30,7 +30,8 @@ jobs:
           VERSION="${GITHUB_REF_NAME}"
           ROOT="yui-${VERSION#v}"
           mkdir -p "dist/${ROOT}"
-          cp -r src plugins package.json package-lock.json "dist/${ROOT}/"
+          cp -r src package.json package-lock.json "dist/${ROOT}/"
+          mkdir -p "dist/${ROOT}/plugins"
           tar -czf "dist/yui-${VERSION}.tar.gz" -C dist "${ROOT}"
           (cd dist && sha256sum "yui-${VERSION}.tar.gz" > SHA256SUMS.txt)
 

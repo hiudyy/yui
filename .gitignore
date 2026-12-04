@@ -4,3 +4,7 @@ data/
 *.sqlite
 *.sqlite-*
 .tmp/
+
+# Plugins são instalados em runtime; o código oficial vive em hiudyy/yui-plugins
+plugins/*
+!plugins/.gitkeep

@@ -2,7 +2,7 @@
   "name": "yui-ping-bot",
   "version": "1.0.0",
   "private": true,
-  "description": "Bot WhatsApp mínimo com zapo-js que responde pong ao comando !ping",
+  "description": "Base do bot Yui para WhatsApp com zapo-js e sistema de plugins",
   "type": "module",
   "exports": {
     ".": "./src/start.js",
