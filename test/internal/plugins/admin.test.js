@@ -9,6 +9,10 @@ function setup({
   ownerJids = ['owner@s.whatsapp.net'],
   calls = null,
   groupStates = {},
+  pluginSources = {},
+  updateInfo = {},
+  checkPluginUpdates = null,
+  updatePlugin = null,
 } = {}) {
   const replies = [];
   const seen = calls ?? { reloaded: [], enabled: [], disabled: [], groups: [] };
@@ -25,6 +29,15 @@ function setup({
       seen.groups.push([pluginId, groupJid, enabled]);
     },
     listGroupStates: (pluginId) => groupStates[pluginId] ?? [],
+    getPluginSource: (id) => pluginSources[id] ?? null,
+    setPluginSource: (id, source) => {
+      seen.sources = seen.sources ?? [];
+      seen.sources.push([id, source]);
+    },
+    clearPluginSource: (id) => { seen.clearedSource = id; },
+    getPluginUpdateInfo: (id) => updateInfo[id] ?? null,
+    checkPluginUpdates,
+    updatePlugin,
   });
 
   const reply = async (text) => {
@@ -355,4 +368,123 @@ test('group exige plugin e ação válida', async () => {
 
   assert.match(replies[0], /Plugin não encontrado/);
   assert.match(replies[1], /Uso: \*!plugins group/);
+});
+
+test('updates mostra versões novas, atualizados e sem fonte', async () => {
+  const { admin, replies, reply } = setup({
+    plugins: [PING],
+    checkPluginUpdates: async () => [
+      { id: 'ping', upToDate: false, current: '1.0.0', remote: '1.2.0', notes: 'corrige latência' },
+      { id: 'outro', upToDate: true, current: '2.0.0', remote: '2.0.0' },
+      { id: 'sem-fonte', skipped: true, reason: 'sem source' },
+      { id: 'quebrado', error: true, reason: 'HTTP 500' },
+    ],
+  });
+
+  await admin.run({ tokens: ['updates'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.match(replies[0], /Atualizações de plugins/);
+  assert.match(replies[0], /ping:\* 1\.0\.0 → \*1\.2\.0\*/);
+  assert.match(replies[0], /corrige latência/);
+  assert.match(replies[0], /outro\* — já atualizado/);
+  assert.match(replies[0], /quebrado\* — ⚠️ HTTP 500/);
+  assert.match(replies[0], /plugins update all/);
+});
+
+test('updates sem fonte configurada ensina a configurar', async () => {
+  const { admin, replies, reply } = setup({
+    plugins: [PING],
+    checkPluginUpdates: async () => [{ id: 'ping', skipped: true, reason: 'sem source' }],
+  });
+
+  await admin.run({ tokens: ['updates'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.match(replies[0], /Nenhum plugin declara uma fonte/);
+  assert.match(replies[0], /plugins source <id>/);
+});
+
+test('update atualiza um plugin e all, relatando falhas', async () => {
+  const applied = [];
+  let calls = 0;
+  const { admin, replies, reply } = setup({
+    plugins: [PING],
+    updatePlugin: async (id) => {
+      applied.push(id);
+      calls += 1;
+
+      return { updated: calls === 1, id, from: '1.0.0', to: '1.1.0' };
+    },
+  });
+
+  await admin.run({ tokens: ['update', 'ping'], senderJid: 'owner@s.whatsapp.net', reply });
+  await admin.run({ tokens: ['update', 'all'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.deepEqual(applied, ['ping', 'ping']);
+  assert.match(replies[0], /atualizado: 1\.0\.0 → 1\.1\.0/);
+  assert.match(replies[1], /já está atualizado/);
+});
+
+test('update exige id e plugin existente', async () => {
+  const { admin, replies, reply } = setup({ plugins: [PING], updatePlugin: async () => ({}) });
+
+  await admin.run({ tokens: ['update'], senderJid: 'owner@s.whatsapp.net', reply });
+  await admin.run({ tokens: ['update', 'nope'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.match(replies[0], /Uso: \*!plugins update/);
+  assert.match(replies[1], /Plugin não encontrado/);
+});
+
+test('source mostra a fonte e ensina quando não há', async () => {
+  const { admin, replies, reply } = setup({
+    plugins: [PING],
+    pluginSources: { ping: 'https://github.com/dono/repo#path=plugins/ping' },
+    updateInfo: {
+      ping: {
+        id: 'ping',
+        version: '1.0.0',
+        source: 'https://github.com/dono/repo#path=plugins/ping',
+        forge: 'github',
+        projectPath: 'dono/repo',
+        ref: 'main',
+        subdir: 'plugins/ping',
+        installed: { sha: 'abcdef1234567' },
+      },
+    },
+  });
+
+  await admin.run({ tokens: ['source', 'ping'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.match(replies[0], /Fonte de ping/);
+  assert.match(replies[0], /github/);
+  assert.match(replies[0], /dono\/repo/);
+  assert.match(replies[0], /plugins\/ping/);
+
+  const empty = setup({ plugins: [PING] });
+
+  await empty.admin.run({ tokens: ['source', 'ping'], senderJid: 'owner@s.whatsapp.net', reply: empty.reply });
+
+  assert.match(empty.replies[0], /não tem fonte/);
+});
+
+test('source define, valida e limpa a fonte', async () => {
+  const { admin, replies, reply, seen } = setup({ plugins: [PING] });
+
+  await admin.run({ tokens: ['source', 'ping'], senderJid: 'owner@s.whatsapp.net', reply });
+  assert.match(replies[0], /não tem fonte/);
+
+  await admin.run({
+    tokens: ['source', 'ping', 'https://github.com/dono/repo#path=plugins/ping'],
+    senderJid: 'owner@s.whatsapp.net',
+    reply,
+  });
+
+  assert.deepEqual(seen.sources, [['ping', 'https://github.com/dono/repo#path=plugins/ping']]);
+  assert.match(replies[1], /Fonte de \*ping\* definida/);
+
+  await admin.run({ tokens: ['source', 'ping', 'http://inseguro/x'], senderJid: 'owner@s.whatsapp.net', reply });
+  assert.match(replies[2], /https/);
+
+  await admin.run({ tokens: ['source', 'ping', 'clear'], senderJid: 'owner@s.whatsapp.net', reply });
+  assert.equal(seen.clearedSource, 'ping');
+  assert.match(replies[3], /removida/);
 });

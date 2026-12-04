@@ -198,6 +198,33 @@ test('validateManifest ignora campos desconhecidos', () => {
   assert.equal('futureField' in manifest, false);
 });
 
+test('validateManifest aceita source do GitHub e do GitLab', () => {
+  const github = validateManifest(createManifest({
+    source: 'https://github.com/dono/repo#path=plugins/welcome&ref=main',
+  }));
+
+  assert.equal(github.source, 'https://github.com/dono/repo#path=plugins/welcome&ref=main');
+
+  const gitlab = validateManifest(createManifest({
+    source: 'https://gitlab.example.com/grp/sub/repo/-/tree/dev/plugins/welcome',
+  }));
+
+  assert.equal(gitlab.source, 'https://gitlab.example.com/grp/sub/repo/-/tree/dev/plugins/welcome');
+  assert.equal(validateManifest(createManifest()).source, null);
+});
+
+test('validateManifest rejeita source inválido', () => {
+  for (const source of ['', '   ', 'http://github.com/a/b', 'https://github.com/a', 'https://github.com/a/b?x=1', 'lixo']) {
+    assert.throws(() => validateManifest(createManifest({ source })), /source/, `source=${source}`);
+  }
+});
+
+test('validateManifest valida minHostVersion', () => {
+  assert.equal(validateManifest(createManifest({ minHostVersion: '1.2.3' })).minHostVersion, '1.2.3');
+  assert.equal(validateManifest(createManifest()).minHostVersion, null);
+  assert.throws(() => validateManifest(createManifest({ minHostVersion: 'v1.2.3' })), /minHostVersion/);
+});
+
 test('parseManifest valida JSON e propaga erro de JSON inválido', () => {
   const text = JSON.stringify(createManifest());
 

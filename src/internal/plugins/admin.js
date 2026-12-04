@@ -2,6 +2,7 @@ import { isOwner } from './permissions.js';
 import { findMenuMediaSource, formatBytes, MENU_MEDIA_MAX_BYTES } from './menu-media.js';
 import { DEFAULT_SETTINGS, MENU_MEDIA_FIELD, SETTING_FIELDS, SETTING_META, SettingsError, normalizeOwnerJid } from './settings.js';
 import { bold, code, plural, title } from './ui.js';
+import { parsePluginSource } from '../update/forge.js';
 
 const ICONS = Object.freeze({
   started: '✅',
@@ -120,6 +121,9 @@ function pluginsHelp(prefix) {
     `• *${prefix}plugins config <id> [chave] [valor]* — config de um plugin`,
     `• *${prefix}plugins enable|disable <id>* — liga/desliga um plugin`,
     `• *${prefix}plugins reload <id>|all* — recarrega`,
+    `• *${prefix}plugins updates* (outdated) — vê quais plugins têm versão nova`,
+    `• *${prefix}plugins update <id>|all* (up) — atualiza plugins`,
+    `• *${prefix}plugins source <id> [url]* — vê/define a fonte de atualização`,
     `• *${prefix}plugins group <id> on|off* — plugin no grupo atual`,
     `• *${prefix}plugins group list [id]* — estado por grupo`,
     `• *${prefix}plugins help [opção]* — tutorial de cada opção`,
@@ -134,6 +138,9 @@ const PLUGIN_SUBCOMMAND_ALIASES = Object.freeze({
   st: 'status',
   cmds: 'commands',
   cfg: 'config',
+  outdated: 'updates',
+  up: 'update',
+  origem: 'source',
 });
 
 const PLUGIN_TUTORIALS = Object.freeze({
@@ -177,6 +184,23 @@ const PLUGIN_TUTORIALS = Object.freeze({
     body: 'Lê o código do plugin de novo. Use "all" para recarregar todos de uma vez.',
     usage: 'plugins reload <id>',
     example: 'plugins reload ping',
+  }),
+  updates: Object.freeze({
+    title: 'Ver atualizações dos plugins',
+    body: 'Consulta o GitHub ou GitLab de cada plugin que declara uma fonte e mostra quais têm versão nova. Plugins sem fonte são ignorados.',
+    usage: 'plugins updates',
+  }),
+  update: Object.freeze({
+    title: 'Atualizar um plugin',
+    body: 'Baixa a versão nova, espera os comandos em execução, troca a pasta e recarrega sem reiniciar o bot. Se o plugin novo falhar ao carregar, a versão anterior volta sozinha. Use "all" para todos.',
+    usage: 'plugins update <id>|all',
+    example: 'plugins update ping',
+  }),
+  source: Object.freeze({
+    title: 'Configurar a fonte de um plugin',
+    body: 'Define de onde o plugin é atualizado. Aceita link do GitHub ou GitLab. Para monorepos com vários plugins, use #path=subpasta (e opcionalmente #ref=branch).',
+    usage: 'plugins source <id> <url>',
+    example: 'plugins source ping https://github.com/dono/repo#path=plugins/ping',
   }),
   group: Object.freeze({
     title: 'Ligar ou desligar num grupo',
@@ -264,6 +288,79 @@ function formatGroupStates(targets) {
   return lines.join('\n');
 }
 
+function formatPluginUpdates(results, prefix) {
+  const lines = ['🔌 *Atualizações de plugins*', ''];
+  const configured = results.filter((item) => !item.skipped);
+
+  if (configured.length === 0) {
+    lines.push('Nenhum plugin declara uma fonte de atualização.');
+    lines.push('', `Configure com *${prefix}plugins source <id> <url do GitHub ou GitLab>*.`);
+    return lines.join('\n');
+  }
+
+  for (const item of results) {
+    if (item.skipped) continue;
+
+    if (item.error) {
+      lines.push(`• *${item.id}* — ⚠️ ${item.reason}`);
+      continue;
+    }
+
+    if (item.upToDate) {
+      lines.push(`• *${item.id}* — já atualizado (${item.current}) ✅`);
+      continue;
+    }
+
+    lines.push(`• *${item.id}:* ${item.current} → *${item.remote}* 🆕`);
+
+    const note = typeof item.notes === 'string' ? item.notes.split('\n')[0].slice(0, 140) : '';
+
+    if (note) lines.push(`  _${note}_`);
+  }
+
+  const available = results.filter((item) => !item.skipped && !item.error && !item.upToDate);
+
+  if (available.length > 0) {
+    lines.push(
+      '',
+      `Para atualizar um plugin: *${prefix}plugins update <id>*`,
+      `Para atualizar todos: *${prefix}plugins update all*`,
+    );
+  }
+
+  return lines.join('\n');
+}
+
+function formatPluginUpdateInfo(info) {
+  if (!info) return null;
+
+  const lines = [
+    `🔗 *Fonte de ${info.id}*`,
+    '',
+    `• *URL:* ${code(info.source)}`,
+    `• *Forja:* ${info.forge ?? '?'}`,
+    `• *Repositório:* ${code(info.projectPath ?? '?')}`,
+    `• *Ref:* ${code(info.ref ?? 'main')}`,
+  ];
+
+  if (info.subdir) lines.push(`• *Subpasta:* ${code(info.subdir)}`);
+
+  lines.push(`• *Versão local:* ${info.version}`);
+
+  if (info.minHostVersion) lines.push(`• *Bot mínimo:* ${info.minHostVersion}`);
+  if (info.installed?.sha) lines.push(`• *Último SHA:* ${code(String(info.installed.sha).slice(0, 7))}`);
+
+  return lines.join('\n');
+}
+
+function formatPluginUpdateResult(result) {
+  if (result.updated) {
+    return `✅ Plugin *${result.id}* atualizado: ${result.from} → ${result.to}.`;
+  }
+
+  return `✅ Plugin *${result.id}* já está atualizado (${result.from}).`;
+}
+
 function maskValue(value, secret) {
   if (secret) return '••••••';
   if (value === undefined) return '_não definido_';
@@ -321,6 +418,12 @@ export function createAdminHandler({
   disablePlugin = null,
   setGroupState = null,
   listGroupStates = null,
+  getPluginSource = null,
+  setPluginSource = null,
+  clearPluginSource = null,
+  getPluginUpdateInfo = null,
+  checkPluginUpdates = null,
+  updatePlugin = null,
 }) {
   function owners() {
     return getOwnerJids() ?? [];
@@ -435,6 +538,81 @@ export function createAdminHandler({
       }
     }
 
+    if (subcommand === 'updates' || subcommand === 'outdated') {
+      if (typeof checkPluginUpdates !== 'function') {
+        return reply('❌ Atualização de plugins indisponível neste bot.');
+      }
+
+      return reply(formatPluginUpdates(await checkPluginUpdates(), prefix));
+    }
+
+    if (subcommand === 'update' || subcommand === 'up') {
+      if (!id) return reply(`⚠️ Uso: *${prefix}plugins update <id>|all*`);
+
+      if (typeof updatePlugin !== 'function') {
+        return reply('❌ Atualização de plugins indisponível neste bot.');
+      }
+
+      if (id !== 'all' && !getPlugin(id)) return reply(`🔍 Plugin não encontrado: *${id}*`);
+
+      const ids = id === 'all' ? listPlugins().map((plugin) => plugin.id) : [id];
+      const lines = [];
+
+      for (const pluginId of ids) {
+        try {
+          lines.push(formatPluginUpdateResult(await updatePlugin(pluginId)));
+        } catch (error) {
+          lines.push(`❌ *${pluginId}*: ${error.message}`);
+        }
+      }
+
+      return reply(lines.join('\n'));
+    }
+
+    if (subcommand === 'source' || subcommand === 'origem') {
+      if (!id) return reply(`⚠️ Uso: *${prefix}plugins source <id> [url|clear]*`);
+
+      const plugin = getPlugin(id);
+
+      if (!plugin) return reply(`🔍 Plugin não encontrado: *${id}*`);
+
+      const value = tokens.slice(2).join(' ').trim();
+
+      if (value === '') {
+        const current = getPluginSource?.(id) ?? null;
+
+        if (!current) {
+          return reply(
+            `🔗 *${id}* não tem fonte de atualização.\n\nConfigure com *${prefix}plugins source ${id} <url do GitHub ou GitLab>*.`,
+          );
+        }
+
+        return reply(formatPluginUpdateInfo(getPluginUpdateInfo?.(id)) ?? `🔗 *${id}*: ${code(current)}`);
+      }
+
+      if (value === 'clear' || value === '--clear') {
+        clearPluginSource?.(id);
+        return reply(`🗑️ Fonte de *${id}* removida.`);
+      }
+
+      try {
+        parsePluginSource(value);
+      } catch (error) {
+        return reply(`⚠️ ${error.message}`);
+      }
+
+      setPluginSource?.(id, value);
+
+      return reply(
+        [
+          `✅ Fonte de *${id}* definida:`,
+          code(value),
+          '',
+          `Envie *${prefix}plugins updates* para verificar.`,
+        ].join('\n'),
+      );
+    }
+
     if (subcommand === 'group') {
       if (id === 'list' || !id) {
         const targets = (id === 'list' && tokens[2]
@@ -528,6 +706,9 @@ function isDefaultValue(field, settings, media = null) {
   if (field === 'cooldown_notice') return settings.cooldownNotice === DEFAULT_SETTINGS.cooldownNotice;
   if (field === 'update_channel') return settings.updateChannel === DEFAULT_SETTINGS.updateChannel;
   if (field === 'update_mode') return settings.updateMode === DEFAULT_SETTINGS.updateMode;
+  if (field === 'plugin_update_mode') {
+    return settings.pluginUpdateMode === DEFAULT_SETTINGS.pluginUpdateMode;
+  }
   if (field === 'owner') return (settings.ownerJids ?? []).length === 0;
   if (field === 'owner_name') return (settings.ownerName ?? null) === DEFAULT_SETTINGS.ownerName;
   if (field === 'bot_name') return settings.botName === DEFAULT_SETTINGS.botName;
@@ -549,6 +730,9 @@ function settingLine(field, settings, media = null) {
   }
   if (field === 'update_channel') return `• *Canal de update:* ${code(settings.updateChannel)}${marker}`;
   if (field === 'update_mode') return `• *Modo de update:* ${code(settings.updateMode)}${marker}`;
+  if (field === 'plugin_update_mode') {
+    return `• *Modo de update dos plugins:* ${code(settings.pluginUpdateMode ?? 'manual')}${marker}`;
+  }
   if (field === 'owner') return `• *Dono:* ${formatOwner(settings.ownerJids)}`;
   if (field === 'owner_name') return `• *Nome do dono:* ${formatValue(settings.ownerName)}${marker}`;
   if (field === MENU_MEDIA_FIELD) return `• *Mídia do menu:* ${formatMenuMedia(media)}${marker}`;

@@ -10,10 +10,13 @@ export const SETTING_KEYS = Object.freeze({
   cooldownNotice: 'cooldown_notice',
   updateChannel: 'update_channel',
   updateMode: 'update_mode',
+  pluginUpdateMode: 'plugin_update_mode',
 });
 
 export const UPDATE_CHANNELS = Object.freeze(['stable', 'beta']);
 export const UPDATE_MODES = Object.freeze(['manual', 'notify', 'auto']);
+/** Plugin updates never auto-apply: a third-party change needs owner approval. */
+export const PLUGIN_UPDATE_MODES = Object.freeze(['manual', 'notify']);
 
 export const DEFAULT_SETTINGS = Object.freeze({
   commandPrefix: '!',
@@ -24,6 +27,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   cooldownNotice: 'ignore',
   updateChannel: 'stable',
   updateMode: 'manual',
+  pluginUpdateMode: 'manual',
 });
 
 /** Field name for the configurable menu photo/video (stored outside `_settings`). */
@@ -38,6 +42,7 @@ export const SETTING_FIELDS = Object.freeze([
   'cooldown_notice',
   'update_channel',
   'update_mode',
+  'plugin_update_mode',
   MENU_MEDIA_FIELD,
 ]);
 
@@ -111,6 +116,13 @@ export const SETTING_META = Object.freeze({
     tip: 'manual não faz nada; notify avisa o dono; auto instala e reinicia sozinho (precisa do supervisor).',
     rule: 'só aceita: manual, notify ou auto',
   }),
+  plugin_update_mode: Object.freeze({
+    label: 'Modo de update dos plugins',
+    description: 'O que o bot faz quando um plugin tem versão nova: manual ou notify.',
+    example: '!config set plugin_update_mode notify',
+    tip: 'Plugins de terceiros nunca atualizam sozinhos: manual espera você rodar !plugins update; notify avisa o dono quando há novidade.',
+    rule: 'só aceita: manual ou notify',
+  }),
 });
 
 const MAX_PREFIX_LENGTH = 8;
@@ -179,6 +191,16 @@ function parseUpdateMode(raw) {
 
   if (!UPDATE_MODES.includes(value)) {
     throw new SettingsError('update_mode deve ser manual, notify ou auto.');
+  }
+
+  return value;
+}
+
+function parsePluginUpdateMode(raw) {
+  const value = requireText(raw, 'plugin_update_mode').toLowerCase();
+
+  if (!PLUGIN_UPDATE_MODES.includes(value)) {
+    throw new SettingsError('plugin_update_mode deve ser manual ou notify.');
   }
 
   return value;
@@ -255,6 +277,7 @@ const PARSERS = Object.freeze({
   cooldown_notice: parseCooldownNotice,
   update_channel: parseUpdateChannel,
   update_mode: parseUpdateMode,
+  plugin_update_mode: parsePluginUpdateMode,
   owner: parseOwner,
   owner_name: (raw) => parseName(raw, 'owner_name'),
   bot_name: (raw) => parseName(raw, 'bot_name'),
@@ -266,6 +289,7 @@ const FIELD_TO_KEY = Object.freeze({
   cooldown_notice: SETTING_KEYS.cooldownNotice,
   update_channel: SETTING_KEYS.updateChannel,
   update_mode: SETTING_KEYS.updateMode,
+  plugin_update_mode: SETTING_KEYS.pluginUpdateMode,
   owner: SETTING_KEYS.ownerJids,
   owner_name: SETTING_KEYS.ownerName,
   bot_name: SETTING_KEYS.botName,
@@ -302,6 +326,7 @@ export function resolveSettings(rows = {}, defaults = DEFAULT_SETTINGS) {
     cooldownNotice: defaults.cooldownNotice,
     updateChannel: defaults.updateChannel ?? 'stable',
     updateMode: defaults.updateMode ?? 'manual',
+    pluginUpdateMode: defaults.pluginUpdateMode ?? 'manual',
   };
 
   try {
@@ -330,6 +355,12 @@ export function resolveSettings(rows = {}, defaults = DEFAULT_SETTINGS) {
 
   try {
     settings.updateMode = parseUpdateMode(rows[SETTING_KEYS.updateMode]);
+  } catch {
+    // Invalid or missing row: keep the default.
+  }
+
+  try {
+    settings.pluginUpdateMode = parsePluginUpdateMode(rows[SETTING_KEYS.pluginUpdateMode]);
   } catch {
     // Invalid or missing row: keep the default.
   }

@@ -114,6 +114,61 @@ function validateTimeout(value) {
   return value;
 }
 
+/**
+ * Validates the optional `source` field: an HTTPS URL pointing to a GitHub
+ * or GitLab repository (self-hosted GitLab included), optionally with a
+ * `#path=...&ref=...` fragment for monorepo subfolders. Full parsing lives
+ * in `update/forge.js`; here we only guarantee a sane repository URL.
+ */
+function validateSource(value) {
+  if (value === undefined || value === null) return null;
+
+  if (typeof value !== 'string' || value.trim() === '') {
+    fail('source', 'deve ser uma URL https de repositório (GitHub ou GitLab).');
+  }
+
+  const source = value.trim();
+  let parsed;
+
+  try {
+    parsed = new URL(source);
+  } catch {
+    fail('source', 'deve ser uma URL válida.');
+  }
+
+  if (parsed.protocol !== 'https:') {
+    fail('source', 'deve usar https.');
+  }
+
+  if (parsed.search !== '') {
+    fail('source', 'não pode conter query string.');
+  }
+
+  if (parsed.hash !== '' && !/^#[\w/=&.%~-]+$/.test(parsed.hash)) {
+    fail('source', 'fragmento inválido (use #path=subpasta&ref=branch).');
+  }
+
+  const segments = parsed.pathname.split('/').filter(Boolean);
+
+  if (segments.length < 2) {
+    fail('source', 'deve apontar para um repositório (dono/repo).');
+  }
+
+  return source;
+}
+
+function validateMinHostVersion(value) {
+  if (value === undefined || value === null) return null;
+
+  const version = requireNonEmptyString(value, 'minHostVersion');
+
+  if (!VERSION_PATTERN.test(version)) {
+    fail('minHostVersion', 'deve ser semver (ex.: 1.0.0).');
+  }
+
+  return version;
+}
+
 function validateCapabilities(value) {
   if (value === undefined) return Object.freeze([]);
 
@@ -285,6 +340,8 @@ export function validateManifest(raw, { dirName } = {}) {
   const capabilities = validateCapabilities(raw.capabilities);
   const defaultConfig = validateDefaultConfig(raw.defaultConfig);
   const configSchema = validateConfigSchema(raw.configSchema, defaultConfig);
+  const source = validateSource(raw.source);
+  const minHostVersion = validateMinHostVersion(raw.minHostVersion);
 
   if (dirName !== undefined && id !== dirName) {
     fail('id', `deve ser igual ao nome da pasta ("${dirName}").`);
@@ -301,6 +358,8 @@ export function validateManifest(raw, { dirName } = {}) {
     capabilities,
     defaultConfig,
     configSchema,
+    source,
+    minHostVersion,
   });
 }
 

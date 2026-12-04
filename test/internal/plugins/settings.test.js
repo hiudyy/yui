@@ -53,6 +53,8 @@ test('resolveSettings usa defaults e aplica linhas do banco', () => {
   assert.deepEqual(defaults.ownerJids, []);
   assert.equal(defaults.ownerName, null);
   assert.equal(defaults.botName, 'Yui');
+  assert.equal(defaults.updateMode, 'manual');
+  assert.equal(defaults.pluginUpdateMode, 'manual');
   assert.equal(Object.isFrozen(defaults), true);
 
   const merged = resolveSettings({
@@ -61,12 +63,14 @@ test('resolveSettings usa defaults e aplica linhas do banco', () => {
     owner_jids: 'a@s.whatsapp.net,b@s.whatsapp.net',
     owner_name: 'Ana',
     bot_name: 'Yui',
+    plugin_update_mode: 'notify',
   });
 
   assert.equal(merged.commandPrefix, '?');
   assert.equal(merged.unknownCommand, 'reply');
   assert.deepEqual(merged.ownerJids, ['a@s.whatsapp.net', 'b@s.whatsapp.net']);
   assert.equal(merged.ownerName, 'Ana');
+  assert.equal(merged.pluginUpdateMode, 'notify');
 });
 
 test('linhas vazias caem para o default', () => {
@@ -104,6 +108,11 @@ test('parseSettingValue valida unknown_command', () => {
   assert.throws(() => parseSettingValue('unknown_command', 'gritar'), /ignore ou reply/);
 });
 
+test('parseSettingValue valida plugin_update_mode', () => {
+  assert.equal(parseSettingValue('plugin_update_mode', 'NOTIFY'), 'notify');
+  assert.throws(() => parseSettingValue('plugin_update_mode', 'auto'), /manual ou notify/);
+});
+
 test('normalizeOwnerJid aceita número e JID', () => {
   assert.equal(normalizeOwnerJid('+5511999999999'), '5511999999999@s.whatsapp.net');
   assert.equal(normalizeOwnerJid(' 5511999999999 '), '5511999999999@s.whatsapp.net');
@@ -131,7 +140,7 @@ test('campos conhecidos', () => {
   }
 
   assert.equal(isSettingField('nope'), false);
-  assert.deepEqual(SETTING_FIELDS, ['prefix', 'unknown_command', 'owner', 'owner_name', 'bot_name', 'cooldown_notice', 'update_channel', 'update_mode', 'menu_media']);
+  assert.deepEqual(SETTING_FIELDS, ['prefix', 'unknown_command', 'owner', 'owner_name', 'bot_name', 'cooldown_notice', 'update_channel', 'update_mode', 'plugin_update_mode', 'menu_media']);
   assert.equal(SETTING_KEYS.ownerJids, 'owner_jids');
   assert.equal(SETTING_KEYS.cooldownNotice, 'cooldown_notice');
 });

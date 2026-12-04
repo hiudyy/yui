@@ -1,4 +1,5 @@
 import { createAdminHandler, createSettingsAdmin } from './admin.js';
+import { join } from 'node:path';
 import { bindArguments, parseCommandText } from './command-parser.js';
 import { createCommandRegistry } from './commands.js';
 import { createCircuitBreaker } from './errors.js';
@@ -16,6 +17,7 @@ import { canRunCommand } from './permissions.js';
 import { createScheduler } from './scheduler.js';
 import { DEFAULT_SETTINGS, createSettingsStore } from './settings.js';
 import { createUpdateCommand } from './update-command.js';
+import { createPluginUpdateService } from './update-service.js';
 import { runWithTimeout } from './timeout.js';
 import { code } from './ui.js';
 import { createWhatsAppFacade } from './whatsapp.js';
@@ -67,6 +69,7 @@ function toPublic(record) {
     version: record.manifest?.version ?? '0.0.0',
     description: record.manifest?.description ?? '',
     capabilities: record.manifest?.capabilities ?? Object.freeze([]),
+    source: record.manifest?.source ?? null,
     status: record.status,
     enabled: record.enabled,
     commandCount: record.commandCount,
@@ -110,12 +113,14 @@ export function createPluginHost({
     botName: config.botName ?? DEFAULT_SETTINGS.botName,
     updateChannel: config.updateChannel ?? DEFAULT_SETTINGS.updateChannel,
     updateMode: config.updateMode ?? DEFAULT_SETTINGS.updateMode,
+    pluginUpdateMode: config.pluginUpdateMode ?? DEFAULT_SETTINGS.pluginUpdateMode,
   });
   const rawSubscriptions = [];
 
   const commands = createCommandRegistry();
   const cooldowns = new Map();
   const plugins = new Map();
+  const activeCommands = new Map();
   const breaker = createCircuitBreaker({ threshold: 5, cooldownMs: 5 * 60 * 1000, now });
 
   function pausePlugin(record, error) {
@@ -149,6 +154,9 @@ export function createPluginHost({
   let updateCommand = null;
   let updateTimer = null;
   let notifiedUpdate = null;
+  let notifiedPluginUpdate = null;
+  let pluginUpdates = null;
+  let pluginUpdateBusy = false;
   let watcher = null;
   let connectionOpened = false;
   let started = false;
@@ -444,8 +452,50 @@ export function createPluginHost({
     }
   }
 
+  async function runPluginUpdateTick() {
+    if (!pluginUpdates || !settings || pluginUpdateBusy) return;
+    if (currentSettings().pluginUpdateMode !== 'notify') return;
+
+    pluginUpdateBusy = true;
+
+    try {
+      const results = await pluginUpdates.checkAll();
+      const available = results.filter(
+        (item) => !item.error && !item.skipped && !item.upToDate && item.remote,
+      );
+
+      if (available.length === 0) return;
+
+      const key = available
+        .map((item) => `${item.id}:${item.sha ?? item.remote}`)
+        .sort()
+        .join('|');
+
+      if (notifiedPluginUpdate === key) return;
+
+      notifiedPluginUpdate = key;
+
+      const lines = ['🔌 *Atualizações de plugins*', ''];
+
+      for (const item of available) {
+        lines.push(`• *${item.id}:* ${item.current} → ${item.remote}`);
+      }
+
+      lines.push('', `Para revisar e instalar: ${code(`${currentPrefix()}plugins updates`)}`);
+      await notifyOwners(lines.join('\n'));
+    } catch (error) {
+      logger?.warn?.(`[plugins] verificação de updates falhou: ${error.message}`);
+    } finally {
+      pluginUpdateBusy = false;
+    }
+  }
+
   async function runUpdateTick() {
-    if (!updater || !settings) return;
+    if (!settings) return;
+
+    await runPluginUpdateTick();
+
+    if (!updater) return;
 
     const mode = currentSettings().updateMode;
 
@@ -538,6 +588,18 @@ export function createPluginHost({
       beforeBackup: () => db?.checkpoint?.(),
       prefix: currentPrefix,
       logger,
+    });
+    pluginUpdates = createPluginUpdateService({
+      projectDir: config.projectDir ?? process.cwd(),
+      pluginsDir,
+      updateDir: config.updateDir ?? join(pluginsDir, '..', 'data', 'update'),
+      db,
+      logger,
+      now,
+      hostVersion: () => updater?.currentVersion?.() ?? null,
+      reloadPlugin,
+      drainPlugin,
+      getSourceOverride: (id) => db?.pluginConfigGet(id, 'update_source', null) ?? null,
     });
     subscribeToClientEvents();
 
@@ -632,6 +694,33 @@ export function createPluginHost({
     return lines.join('\n');
   }
 
+  function trackCommand(pluginId) {
+    activeCommands.set(pluginId, (activeCommands.get(pluginId) ?? 0) + 1);
+
+    return () => {
+      const next = (activeCommands.get(pluginId) ?? 1) - 1;
+
+      if (next <= 0) activeCommands.delete(pluginId);
+      else activeCommands.set(pluginId, next);
+    };
+  }
+
+  /**
+   * Waits until the plugin has no command executions in flight. Used before
+   * swapping a plugin folder so an update never replaces running code.
+   */
+  async function drainPlugin(id, { timeoutMs = 15_000, pollMs = 50 } = {}) {
+    const deadline = Date.now() + timeoutMs;
+
+    while ((activeCommands.get(id) ?? 0) > 0) {
+      if (Date.now() >= deadline) {
+        throw new Error(`execuções de "${id}" ainda em andamento após ${timeoutMs}ms.`);
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+    }
+  }
+
   async function executeCommand(entry, { event, parsed, sender, chat, reply }) {
     const record = plugins.get(entry.pluginId);
     const active = record?.status === PLUGIN_STATUS.loaded || record?.status === PLUGIN_STATUS.started;
@@ -665,6 +754,8 @@ export function createPluginHost({
 
     markCooldown(entry, sender.jid);
 
+    const release = trackCommand(record.id);
+
     const commandCtx = Object.freeze({
       message: event,
       args: bound.args,
@@ -696,6 +787,8 @@ export function createPluginHost({
       record.ctx.logger.error(`Comando "${entry.name}" falhou: ${error.message}`);
       noteFailure(record.id, error);
       return null;
+    } finally {
+      release();
     }
   }
 
@@ -811,6 +904,15 @@ export function createPluginHost({
     disablePlugin,
     setGroupState: (pluginId, groupJid, enabled) => db?.setGroupState(pluginId, groupJid, enabled),
     listGroupStates: (pluginId) => db?.listGroupState(pluginId) ?? [],
+    getPluginSource: (id) => db?.pluginConfigGet(id, 'update_source', null) ?? plugins.get(id)?.manifest?.source ?? null,
+    setPluginSource: (id, source) => db?.pluginConfigSet(id, 'update_source', source),
+    clearPluginSource: (id) => db?.pluginConfigDelete(id, 'update_source'),
+    getPluginUpdateInfo: (id) => pluginUpdates?.sourceInfo(id) ?? null,
+    checkPluginUpdates: () => pluginUpdates?.checkAll() ?? [],
+    updatePlugin: (id) => {
+      if (!pluginUpdates) throw new Error('Atualização de plugins indisponível.');
+      return pluginUpdates.apply({ id });
+    },
   });
 
   /**
@@ -1078,6 +1180,7 @@ export function createPluginHost({
     stopUpdateWatcher();
     settingsAdmin = null;
     updateCommand = null;
+    pluginUpdates = null;
     settings = null;
 
     try {
