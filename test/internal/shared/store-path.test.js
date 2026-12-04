@@ -8,11 +8,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { prepareStorePath } from '../../../src/internal/shared/store-path.js';
 
 function createTempDirectory() {
-  return mkdtempSync(join('/tmp/opencode', 'yui-store-test-'));
+  return mkdtempSync(join(tmpdir(), 'yui-store-test-'));
 }
 
 test('protege diretório e arquivo existentes sem truncar o SQLite', () => {

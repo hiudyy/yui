@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { openPluginDatabase } from '../../../src/internal/plugins/database.js';
 
 function createDb(t, options = {}) {
-  const root = mkdtempSync(join('/tmp/opencode', 'yui-db-'));
+  const root = mkdtempSync(join(tmpdir(), 'yui-db-'));
   const path = join(root, 'data', 'yui.sqlite');
   const db = openPluginDatabase({ path, ...options });
 
@@ -230,7 +231,7 @@ test('pluginConfig persiste tipos primitivos', (t) => {
 });
 
 test('dados persistem após fechar e reabrir o banco', () => {
-  const root = mkdtempSync(join('/tmp/opencode', 'yui-db-'));
+  const root = mkdtempSync(join(tmpdir(), 'yui-db-'));
   const path = join(root, 'data', 'yui.sqlite');
 
   try {

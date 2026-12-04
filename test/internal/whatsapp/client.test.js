@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { createWhatsAppClient, withTimeout } from '../../../src/internal/whatsapp/client.js';
 
 const CONFIG = {
   sessionId: 'test-session',
-  storePath: '/tmp/opencode/unused.sqlite',
+  storePath: join(tmpdir(), 'yui-unused.sqlite'),
   logLevel: 'error',
 };
 

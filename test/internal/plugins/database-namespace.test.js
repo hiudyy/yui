@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import {
   createPluginDatabase,
@@ -9,7 +10,7 @@ import {
 } from '../../../src/internal/plugins/database.js';
 
 function createHostDb(t) {
-  const root = mkdtempSync(join('/tmp/opencode', 'yui-ns-'));
+  const root = mkdtempSync(join(tmpdir(), 'yui-ns-'));
   const db = openPluginDatabase({ path: join(root, 'data', 'yui.sqlite') });
 
   t.after(() => {
