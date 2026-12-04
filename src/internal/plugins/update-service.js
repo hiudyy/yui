@@ -177,46 +177,19 @@ export function createPluginUpdateService({
    * Checks one plugin source without downloading the archive.
    * Never throws for expected failures: returns `{ error, reason }` instead.
    */
-  async function check({ id, manifest = null } = {}) {
-    if (typeof id !== 'string' || id === '') {
-      throw new TypeError('check: id é obrigatório.');
-    }
-
-    const local = manifest ?? readLocalManifest(id);
-    const source = effectiveSource(id, local);
+  /**
+   * Applies the comparison for an already resolved head. Shared by `check`
+   * (ETag per plugin) and `checkAll` (one head per repository).
+   */
+  async function inspect({ id, local, source, parsed, cached, head, checks }) {
     const localVersion = local?.version ?? '0.0.0';
-
-    if (!source) {
-      return { id, skipped: true, reason: 'o plugin não declara "source" no plugin.json.' };
-    }
-
-    if (updating.has(id)) {
-      return { id, skipped: true, reason: 'já existe um update em andamento.' };
-    }
-
-    let parsed;
-
-    try {
-      parsed = parsePluginSource(source);
-    } catch (error) {
-      return { id, error: true, reason: error.message };
-    }
-
-    const checks = readChecks();
     const key = cacheKey(parsed);
-    const cached = checks[key] ?? null;
-
-    let head;
-
-    try {
-      head = await resolveSourceHead({ parsed, fetchFn, etag: cached?.etag ?? null });
-    } catch (error) {
-      return { id, error: true, reason: error.message };
-    }
 
     if (head.notModified) {
-      const remote = cached?.manifest ?? null;
-      const sha = cached?.sha ?? null;
+      if (!cached) return { id, error: true, reason: 'resposta 304 sem cache local; tente de novo.' };
+
+      const remote = cached.manifest ?? null;
+      const sha = cached.sha ?? null;
       const upToDate = remote
         ? !isNewerVersion(remote.version, localVersion)
         : sha !== null && sha === recordedSource(id)?.sha;
@@ -228,7 +201,7 @@ export function createPluginUpdateService({
         current: localVersion,
         remote: remote?.version ?? null,
         sha,
-        notes: cached?.notes ?? '',
+        notes: cached.notes ?? '',
         source: parsed,
       };
     }
@@ -269,9 +242,47 @@ export function createPluginUpdateService({
     };
   }
 
+  async function check({ id, manifest = null } = {}) {
+    if (typeof id !== 'string' || id === '') {
+      throw new TypeError('check: id é obrigatório.');
+    }
+
+    const local = manifest ?? readLocalManifest(id);
+    const source = effectiveSource(id, local);
+
+    if (!source) {
+      return { id, skipped: true, reason: 'o plugin não declara "source" no plugin.json.' };
+    }
+
+    if (updating.has(id)) {
+      return { id, skipped: true, reason: 'já existe um update em andamento.' };
+    }
+
+    let parsed;
+
+    try {
+      parsed = parsePluginSource(source);
+    } catch (error) {
+      return { id, error: true, reason: error.message };
+    }
+
+    const checks = readChecks();
+    const cached = checks[cacheKey(parsed)] ?? null;
+    let head;
+
+    try {
+      head = await resolveSourceHead({ parsed, fetchFn, etag: cached?.etag ?? null });
+    } catch (error) {
+      return { id, error: true, reason: error.message };
+    }
+
+    return inspect({ id, local, source, parsed, cached, head, checks });
+  }
+
   /**
    * Checks every plugin (or the given ids) that declares a `source`.
-   * Sequential on purpose: anonymous GitHub API is limited to 60 req/hour.
+   * Plugins from the same repository share one head lookup, which keeps
+   * GitHub's anonymous 60 req/hour quota manageable for big monorepos.
    */
   async function checkAll(ids = null) {
     const targets = Array.isArray(ids)
@@ -280,19 +291,63 @@ export function createPluginUpdateService({
         .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && !entry.name.startsWith('_'))
         .map((entry) => entry.name)
         .sort();
+    const checks = readChecks();
+    const heads = new Map();
     const results = [];
+    const order = new Map(targets.map((id, index) => [id, index]));
 
     for (const id of targets) {
-      try {
-        const result = await check({ id });
+      const local = readLocalManifest(id);
+      const source = effectiveSource(id, local);
 
-        if (!result.skipped) results.push(result);
+      if (!source) continue;
+
+      if (updating.has(id)) {
+        results.push({ id, skipped: true, reason: 'já existe um update em andamento.' });
+        continue;
+      }
+
+      let parsed;
+
+      try {
+        parsed = parsePluginSource(source);
       } catch (error) {
         results.push({ id, error: true, reason: error.message });
+        continue;
       }
+
+      const repoKey = `${parsed.forge}:${parsed.projectPath}:${parsed.ref}`;
+      let head = heads.get(repoKey);
+
+      if (!head) {
+        try {
+          // Unconditional on purpose: one head lookup shared by every plugin
+          // in the repository (the 304 ETag only saves bytes, not quota).
+          head = await resolveSourceHead({ parsed, fetchFn });
+        } catch (error) {
+          head = { error };
+        }
+
+        heads.set(repoKey, head);
+      }
+
+      if (head.error) {
+        results.push({ id, error: true, reason: head.error.message });
+        continue;
+      }
+
+      results.push(await inspect({
+        id,
+        local,
+        source,
+        parsed,
+        cached: checks[cacheKey(parsed)] ?? null,
+        head,
+        checks,
+      }));
     }
 
-    return results;
+    return results.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
   }
 
   function syntaxCheck(file) {

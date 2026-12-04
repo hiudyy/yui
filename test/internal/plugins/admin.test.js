@@ -61,6 +61,8 @@ const PING = Object.freeze({
   error: null,
 });
 
+const SOURCE = 'https://github.com/dono/repo#path=plugins/ping';
+
 test('sem dono o comando responde desabilitado e sugere claim', async () => {
   const { admin, replies, reply } = setup({ ownerJids: [] });
 
@@ -408,6 +410,7 @@ test('update atualiza um plugin e all, relatando falhas', async () => {
   let calls = 0;
   const { admin, replies, reply } = setup({
     plugins: [PING],
+    pluginSources: { ping: SOURCE },
     updatePlugin: async (id) => {
       applied.push(id);
       calls += 1;
@@ -422,6 +425,14 @@ test('update atualiza um plugin e all, relatando falhas', async () => {
   assert.deepEqual(applied, ['ping', 'ping']);
   assert.match(replies[0], /atualizado: 1\.0\.0 → 1\.1\.0/);
   assert.match(replies[1], /já está atualizado/);
+});
+
+test('update all sem fontes configuradas orienta o dono', async () => {
+  const { admin, replies, reply } = setup({ plugins: [PING], updatePlugin: async () => ({}) });
+
+  await admin.run({ tokens: ['update', 'all'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.match(replies[0], /Nenhum plugin tem fonte configurada/);
 });
 
 test('update exige id e plugin existente', async () => {

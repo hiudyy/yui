@@ -555,7 +555,14 @@ export function createAdminHandler({
 
       if (id !== 'all' && !getPlugin(id)) return reply(`🔍 Plugin não encontrado: *${id}*`);
 
-      const ids = id === 'all' ? listPlugins().map((plugin) => plugin.id) : [id];
+      const ids = id === 'all'
+        ? listPlugins().filter((plugin) => getPluginSource?.(plugin.id)).map((plugin) => plugin.id)
+        : [id];
+
+      if (ids.length === 0) {
+        return reply(`ℹ️ Nenhum plugin tem fonte configurada. Use *${prefix}plugins source <id> <url>* primeiro.`);
+      }
+
       const lines = [];
 
       for (const pluginId of ids) {

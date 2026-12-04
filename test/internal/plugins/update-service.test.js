@@ -40,9 +40,9 @@ function createFixture(t, { source = SOURCE, version = '1.0.0' } = {}) {
   return { root, projectDir, pluginsDir, updateDir, pluginDir };
 }
 
-function remoteManifest({ version = '1.2.0', minHostVersion = null } = {}) {
+function remoteManifest({ version = '1.2.0', minHostVersion = null, id = 'demo' } = {}) {
   return {
-    id: 'demo',
+    id,
     name: 'Demo',
     version,
     apiVersion: 1,
@@ -171,6 +171,54 @@ test('checkAll cobre só plugins com fonte', async (t) => {
 
   assert.deepEqual(results.map((item) => item.id), ['demo']);
   assert.equal(results[0].remote, '1.2.0');
+});
+
+test('checkAll resolve o SHA uma vez por repositório', async (t) => {
+  const fixture = createFixture(t);
+  const extra = join(fixture.pluginsDir, 'extra');
+
+  mkdirSync(extra, { recursive: true });
+  writeFileSync(join(extra, 'plugin.json'), JSON.stringify({
+    id: 'extra',
+    name: 'Extra',
+    version: '1.0.0',
+    apiVersion: 1,
+    entry: 'index.js',
+    description: 'x',
+    source: 'https://github.com/owner/repo#path=plugins/extra',
+  }));
+  writeFileSync(join(extra, 'index.js'), 'export default { setup() {} };\n');
+
+  let commits = 0;
+  const fetchFn = async (url) => {
+    if (url.includes('/commits/')) {
+      commits += 1;
+
+      return {
+        status: 200,
+        ok: true,
+        headers: new Headers({ etag: 'W/"x"' }),
+        json: async () => ({ sha: SHA, commit: { message: '', committer: { date: null } } }),
+      };
+    }
+
+    const id = url.includes('/plugins/extra/') ? 'extra' : 'demo';
+
+    return {
+      status: 200,
+      ok: true,
+      headers: new Headers(),
+      text: async () => JSON.stringify(remoteManifest({ version: '1.1.0', id })),
+    };
+  };
+
+  const service = makeService(fixture, { fetchFn });
+  const results = await service.checkAll();
+
+  assert.equal(commits, 1);
+  assert.deepEqual(results.map((item) => item.id), ['demo', 'extra']);
+  assert.equal(results[0].remote, '1.1.0');
+  assert.equal(results[1].remote, '1.1.0');
 });
 
 test('apply troca o plugin, drena, recarrega e registra a fonte', async (t) => {
