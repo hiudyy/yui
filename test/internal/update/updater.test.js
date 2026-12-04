@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildTarGz } from '../../helpers/tar-fixture.js';
+import { testTmpDir } from '../../helpers/tmp.js';
 import { sha256Hex } from '../../../src/internal/update/source.js';
 import { createUpdater } from '../../../src/internal/update/updater.js';
 import { createCodeSwapper } from '../../../src/internal/update/swap.js';
 
 function createProject(t, { version = '1.0.0' } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'yui-updater-'));
+  const dir = testTmpDir('yui-updater-');
 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 

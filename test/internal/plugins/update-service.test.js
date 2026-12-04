@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildTarGz } from '../../helpers/tar-fixture.js';
+import { testTmpDir } from '../../helpers/tmp.js';
 import { createPluginUpdateService } from '../../../src/internal/plugins/update-service.js';
 
 const SHA = 'a'.repeat(40);
 const SOURCE = 'https://github.com/owner/repo#path=plugins/demo';
 
 function createFixture(t, { source = SOURCE, version = '1.0.0' } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'yui-plugin-update-'));
+  const root = testTmpDir('yui-plugin-update-');
   const projectDir = join(root, 'project');
   const pluginsDir = join(projectDir, 'plugins');
   const updateDir = join(projectDir, 'data', 'update');

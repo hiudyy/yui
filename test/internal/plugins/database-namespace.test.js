@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import {
   createPluginDatabase,
   openPluginDatabase,
   pluginTablePrefix,
 } from '../../../src/internal/plugins/database.js';
+import { testTmpDir } from '../../helpers/tmp.js';
 
 function createHostDb(t) {
-  const root = mkdtempSync(join(tmpdir(), 'yui-ns-'));
+  const root = testTmpDir('yui-ns-');
   const db = openPluginDatabase({ path: join(root, 'data', 'yui.sqlite') });
 
   t.after(() => {

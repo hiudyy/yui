@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { testTmpDir } from '../../helpers/tmp.js';
 import { createBackupManager } from '../../../src/internal/update/backup.js';
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'yui-backup-'));
+  const root = testTmpDir('yui-backup-');
   const projectDir = join(root, 'project');
   const updateDir = join(root, 'update');
 

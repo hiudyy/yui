@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { testTmpDir } from '../../helpers/tmp.js';
 import { createStateStore, defaultState, isLockStale, normalizeState } from '../../../src/internal/update/state.js';
 
 function tempFile(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'yui-state-'));
+  const dir = testTmpDir('yui-state-');
 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 

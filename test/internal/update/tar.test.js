@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { buildTarGz } from '../../helpers/tar-fixture.js';
+import { testTmpDir } from '../../helpers/tmp.js';
 import {
   TarError,
   extractTarGzTo,
@@ -15,7 +15,7 @@ import {
 } from '../../../src/internal/update/tar.js';
 
 function tempDir(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'yui-tar-'));
+  const dir = testTmpDir('yui-tar-');
 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 

@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
 import {
   chmodSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { prepareStorePath } from '../../../src/internal/shared/store-path.js';
+import { testTmpDir } from '../../helpers/tmp.js';
 
 function createTempDirectory() {
-  return mkdtempSync(join(tmpdir(), 'yui-store-test-'));
+  return testTmpDir('yui-store-test-');
 }
 
 test('protege diretório e arquivo existentes sem truncar o SQLite', () => {

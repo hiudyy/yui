@@ -1,13 +1,13 @@
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { testTmpDir } from './tmp.js';
 
 /**
  * Creates an isolated workspace with plugins/ and data/ directories.
  */
 export async function createTempWorkspace() {
-  const root = await mkdtemp(join(tmpdir(), 'yui-plugin-'));
+  const root = testTmpDir('yui-plugin-');
   const pluginsDir = join(root, 'plugins');
   const dataDir = join(root, 'data');
 

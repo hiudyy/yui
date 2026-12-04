@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { createWhatsAppClient, withTimeout } from '../../../src/internal/whatsapp/client.js';
+import { testTmpPath } from '../../helpers/tmp.js';
 
 const CONFIG = {
   sessionId: 'test-session',
-  storePath: join(tmpdir(), 'yui-unused.sqlite'),
+  storePath: testTmpPath('unused.sqlite'),
   logLevel: 'error',
 };
 
