@@ -6,6 +6,7 @@ const EDGE = '┊';
 const ITEM_ICON = '•.̇𖥨֗💖⭟';
 const SEPARATOR_ICON = '❁';
 const MENU_PREFIX = 'menu';
+const HELP_COMMAND = 'help';
 const CAPTION_LIMIT = 1024;
 
 /**
@@ -131,8 +132,13 @@ function formatSubmenu(prefix, botName, userName, group) {
   const lines = [header(botName, userName), '', `${TOP_BORDER}${SEPARATOR_ICON} *${menuTitle(group.menu).toUpperCase()}*`, EDGE];
 
   if (group.items.length === 0) {
-    lines.push(`${EDGE}🔍 Nenhum comando por aqui ainda.`);
-    lines.push(BOTTOM_BORDER, '', `Volte ao menu: ${prefix}${MENU_PREFIX}`);
+    lines.push(
+      `${EDGE}🔍 Nenhum comando por aqui ainda.`,
+      EDGE,
+      `${EDGE}🔙 *Volte ao menu*`,
+      `${EDGE}${ITEM_ICON}${prefix}${MENU_PREFIX}`,
+      BOTTOM_BORDER,
+    );
 
     return lines.join('\n');
   }
@@ -143,7 +149,12 @@ function formatSubmenu(prefix, botName, userName, group) {
     lines.push(`${EDGE}${ITEM_ICON}${prefix}${entry.name}`);
   }
 
-  lines.push(BOTTOM_BORDER, '', `Ver tutorial: ${prefix}help <comando>`);
+  lines.push(
+    EDGE,
+    `${EDGE}📖 *Tutorial*`,
+    `${EDGE}${ITEM_ICON}${prefix}${HELP_COMMAND} <comando>`,
+    BOTTOM_BORDER,
+  );
 
   return lines.join('\n');
 }

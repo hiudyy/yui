@@ -77,6 +77,8 @@ test('submenus vazios existem mas ficam fora do menu', async () => {
   await menu.showSubmenu({ key: 'adm', senderJid: 'x@s.whatsapp.net', reply });
   assert.match(replies[1], /ADMINISTRAÇÃO/);
   assert.match(replies[1], /Nenhum comando por aqui ainda/);
+  assert.match(replies[1], /🔙 \*Volte ao menu\*/);
+  assert.match(replies[1], /!menu/);
 
   await menu.showSubmenu({ key: 'ferramentas', senderJid: 'x@s.whatsapp.net', reply });
   assert.match(replies[2], /FERRAMENTAS/);
@@ -102,7 +104,8 @@ test('submenu lista só os comandos, sem descrição', async () => {
   assert.match(replies[0], /!eco/);
   assert.doesNotMatch(replies[0], /Responde pong/);
   assert.doesNotMatch(replies[0], /Repete o texto/);
-  assert.match(replies[0], /Ver tutorial: !help <comando>/);
+  assert.match(replies[0], /📖 \*Tutorial\*/);
+  assert.match(replies[0], /!help <comando>/);
 });
 
 test('submenu aceita nome completo, atalho e prefixos', async () => {
