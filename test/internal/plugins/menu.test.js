@@ -98,11 +98,11 @@ test('submenu lista só os comandos, sem descrição', async () => {
   await menu.showSubmenu({ key: 'utilidades', senderJid: 'x@s.whatsapp.net', reply });
 
   assert.match(replies[0], /UTILIDADES/);
-  assert.match(replies[0], /`!ping`/);
-  assert.match(replies[0], /`!eco`/);
+  assert.match(replies[0], /!ping/);
+  assert.match(replies[0], /!eco/);
   assert.doesNotMatch(replies[0], /Responde pong/);
   assert.doesNotMatch(replies[0], /Repete o texto/);
-  assert.match(replies[0], /Ver tutorial: `!help <comando>`/);
+  assert.match(replies[0], /Ver tutorial: !help <comando>/);
 });
 
 test('submenu aceita nome completo, atalho e prefixos', async () => {
@@ -160,7 +160,7 @@ test('submenu lista comando de dono sem cadeado nem descrição', async () => {
 
   await menu.showSubmenu({ key: 'grupo', senderJid: 'x@s.whatsapp.net', reply });
 
-  assert.match(replies[0], /`!ban`/);
+  assert.match(replies[0], /!ban/);
   assert.doesNotMatch(replies[0], /Bane/);
   assert.doesNotMatch(replies[0], /🔒/);
 });
@@ -180,8 +180,8 @@ test('comando menu não se lista dentro do submenu', async () => {
 
   await menu.showSubmenu({ key: 'utilidades', senderJid: 'x@s.whatsapp.net', reply });
 
-  assert.match(replies[0], /`!help`/);
-  assert.doesNotMatch(replies[0], /`!menu`/);
+  assert.match(replies[0], /!help/);
+  assert.doesNotMatch(replies[0], /!menu/);
 });
 
 test('usa prefixo atual', async () => {

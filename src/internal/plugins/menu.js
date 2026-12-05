@@ -1,5 +1,4 @@
 import { isOwner } from './permissions.js';
-import { code } from './ui.js';
 
 const TOP_BORDER = '╭┈';
 const BOTTOM_BORDER = '╰─┈┈┈┈┈◜❁◞┈┈┈┈┈─╯';
@@ -133,7 +132,7 @@ function formatSubmenu(prefix, botName, userName, group) {
 
   if (group.items.length === 0) {
     lines.push(`${EDGE}🔍 Nenhum comando por aqui ainda.`);
-    lines.push(BOTTOM_BORDER, '', `Volte ao menu: ${code(`${prefix}${MENU_PREFIX}`)}`);
+    lines.push(BOTTOM_BORDER, '', `Volte ao menu: ${prefix}${MENU_PREFIX}`);
 
     return lines.join('\n');
   }
@@ -141,10 +140,10 @@ function formatSubmenu(prefix, botName, userName, group) {
   for (const entry of group.items) {
     if (entry.name === MENU_PREFIX) continue;
 
-    lines.push(`${EDGE}${ITEM_ICON}${code(prefix + entry.name)}`);
+    lines.push(`${EDGE}${ITEM_ICON}${prefix}${entry.name}`);
   }
 
-  lines.push(BOTTOM_BORDER, '', `Ver tutorial: ${code(`${prefix}help <comando>`)}`);
+  lines.push(BOTTOM_BORDER, '', `Ver tutorial: ${prefix}help <comando>`);
 
   return lines.join('\n');
 }

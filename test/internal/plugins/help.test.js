@@ -57,8 +57,10 @@ test('detalhe mostra descrição, tutorial, como usar e exemplos', async () => {
   await help.run({ tokens: ['secret'], senderJid: 'owner@s.whatsapp.net', reply });
 
   assert.match(replies[0], /Comando oculto/);
-  assert.match(replies[0], /Como usar: `!secret <palavra>`/);
-  assert.match(replies[0], /`!secret oi`/);
+  assert.match(replies[0], /╭┈❁ \*!secret\*/);
+  assert.match(replies[0], /⚙️ \*Como usar\*/);
+  assert.match(replies[0], /!secret <palavra>/);
+  assert.match(replies[0], /!secret oi/);
   assert.match(replies[0], /🔒 Só o dono pode usar/);
   assert.doesNotMatch(replies[0], /Escopo/);
   assert.doesNotMatch(replies[0], /Permissão/);
@@ -83,11 +85,12 @@ test('detalhe traduz argumentos, aliases e restrição de grupo', async () => {
 
   await help.run({ tokens: ['eco'], senderJid: 'owner@s.whatsapp.net', reply });
 
-  assert.match(replies[0], /O que informar:/);
-  assert.match(replies[0], /`texto` \(obrigatório, texto, aceita várias palavras\)/);
-  assert.match(replies[0], /`vezes` \(número, padrão: 1\)/);
-  assert.match(replies[0], /`alto` \(sim ou não\)/);
-  assert.match(replies[0], /Também atende por: `!e`/);
+  assert.match(replies[0], /O que informar/);
+  assert.match(replies[0], /texto \(obrigatório, texto, aceita várias palavras\)/);
+  assert.match(replies[0], /vezes \(número, padrão: 1\)/);
+  assert.match(replies[0], /alto \(sim ou não\)/);
+  assert.match(replies[0], /Também atende por/);
+  assert.match(replies[0], /!e/);
   assert.match(replies[0], /Funciona só em grupos/);
 });
 
@@ -152,4 +155,25 @@ test('usa o prefixo atual no modo de uso', async () => {
   await help.run({ tokens: [], senderJid: 'x@s.whatsapp.net', reply });
 
   assert.match(replies[0], /\?help <comando>/);
+});
+
+test('detalhe troca {prefix} pelo prefixo atual', async () => {
+  const { help, replies, reply } = setup({
+    prefix: '?',
+    entries: [{
+      name: 'eco',
+      description: 'Repete.',
+      tutorial: 'Envie {prefix}eco e receba de volta.',
+      usage: '{prefix}eco <texto>',
+      examples: ['{prefix}eco oi'],
+      run,
+    }],
+  });
+
+  await help.run({ tokens: ['eco'], senderJid: 'x@s.whatsapp.net', reply });
+
+  assert.match(replies[0], /Envie \?eco e receba de volta/);
+  assert.match(replies[0], /\?eco <texto>/);
+  assert.match(replies[0], /\?eco oi/);
+  assert.doesNotMatch(replies[0], /\{prefix\}/);
 });

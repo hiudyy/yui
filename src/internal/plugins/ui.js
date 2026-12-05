@@ -16,6 +16,17 @@ export function code(text) {
 }
 
 /**
+ * Replaces `{prefix}` placeholders with the current command prefix.
+ * Plugin metadata (tutorial/usage/examples) uses it so the text follows
+ * whatever prefix the bot is configured with.
+ */
+export function applyPrefix(text, prefix) {
+  if (typeof text !== 'string') return text;
+
+  return text.split('{prefix}').join(prefix);
+}
+
+/**
  * Joins items as WhatsApp bullets: `• item` per line.
  */
 export function bullets(items) {
@@ -58,6 +69,7 @@ export function createUiHelpers() {
     bold,
     italic,
     code,
+    applyPrefix,
     bullets,
     title,
     plural,

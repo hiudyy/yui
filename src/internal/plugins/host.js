@@ -19,7 +19,7 @@ import { DEFAULT_SETTINGS, createSettingsStore } from './settings.js';
 import { createUpdateCommand } from './update-command.js';
 import { createPluginUpdateService } from './update-service.js';
 import { runWithTimeout } from './timeout.js';
-import { code } from './ui.js';
+import { applyPrefix, code } from './ui.js';
 import { createWhatsAppFacade } from './whatsapp.js';
 import { extractText, isIncomingMessage } from '../whatsapp/message-text.js';
 
@@ -684,7 +684,8 @@ export function createPluginHost({
   }
 
   function usageFor(entry, error) {
-    const usage = entry.usage ?? `${currentPrefix()}${entry.name}`;
+    const prefix = currentPrefix();
+    const usage = applyPrefix(entry.usage || `${prefix}${entry.name}`, prefix);
     const lines = [];
 
     if (error) lines.push(`⚠️ ${error}`);

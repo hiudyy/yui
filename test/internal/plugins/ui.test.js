@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bullets, bold, code, createUiHelpers, error, hint, italic, plural, success, title, warn } from '../../../src/internal/plugins/ui.js';
+import { applyPrefix, bullets, bold, code, createUiHelpers, error, hint, italic, plural, success, title, warn } from '../../../src/internal/plugins/ui.js';
 
 test('bold/italic/code cercam o texto', () => {
   assert.equal(bold('Plugins'), '*Plugins*');
   assert.equal(italic('Versão'), '_Versão_');
   assert.equal(code('!ping'), '`!ping`');
+});
+
+test('applyPrefix troca {prefix} pelo prefixo atual', () => {
+  assert.equal(applyPrefix('{prefix}ping', '!'), '!ping');
+  assert.equal(applyPrefix('{prefix}s3 e {prefix}s', '?'), '?s3 e ?s');
+  assert.equal(applyPrefix('sem token', '!'), 'sem token');
+  assert.equal(applyPrefix(undefined, '!'), undefined);
 });
 
 test('bullets junta itens com • e quebra de linha', () => {
@@ -36,5 +43,6 @@ test('createUiHelpers devolve objeto congelado com todas as funções', () => {
 
   assert.equal(Object.isFrozen(ui), true);
   assert.equal(ui.bold('x'), '*x*');
+  assert.equal(ui.applyPrefix('{prefix}x', '/'), '/x');
   assert.equal(ui.plural(1, 'a', 'as'), '1 a');
 });

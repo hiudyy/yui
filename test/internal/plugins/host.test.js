@@ -568,8 +568,8 @@ test('!menudono lista os comandos do dono', async (t) => {
   await host.handleMessage(message('!menudono', { jid: OWNER }));
 
   assert.match(harness.client.sends[0][1], /DONO/);
-  assert.match(harness.client.sends[0][1], /`!plugins`/);
-  assert.match(harness.client.sends[0][1], /`!config`/);
+  assert.match(harness.client.sends[0][1], /!plugins/);
+  assert.match(harness.client.sends[0][1], /!config/);
 });
 
 test('!menusist não existe mais e sugere o menu', async (t) => {
@@ -643,7 +643,7 @@ test('!ajuda funciona como alias do !help', async (t) => {
   await host.handleMessage(message('!ajuda ping', { jid: 'any@s.whatsapp.net' }));
 
   assert.match(harness.client.sends[0][1], /!help <comando>/);
-  assert.match(harness.client.sends[1][1], /📖 \*!ping\*/);
+  assert.match(harness.client.sends[1][1], /╭┈❁ \*!ping\*/);
 });
 
 test('!help detalha o tutorial passado pelo plugin', async (t) => {
@@ -653,10 +653,10 @@ export default {
     ctx.commands.register({
       name: 'eco',
       description: 'Repete o texto.',
-      tutorial: 'Envie !eco seguido do texto. O bot devolve igual.',
+      tutorial: 'Envie {prefix}eco seguido do texto. O bot devolve igual.',
       menu: 'utilidades',
-      usage: '!eco <texto>',
-      examples: ['!eco oi'],
+      usage: '{prefix}eco <texto>',
+      examples: ['{prefix}eco oi'],
       args: [{ name: 'texto', required: true, rest: true }],
       async run({ args, reply }) { await reply(args.texto); },
     });
@@ -671,10 +671,38 @@ export default {
 
   assert.match(harness.client.sends[0][1], /Repete o texto/);
   assert.match(harness.client.sends[0][1], /O bot devolve igual/);
+  assert.match(harness.client.sends[0][1], /Envie !eco seguido do texto/);
   assert.match(harness.client.sends[0][1], /Como usar/);
+  assert.match(harness.client.sends[0][1], /!eco <texto>/);
   assert.match(harness.client.sends[0][1], /O que informar/);
   assert.match(harness.client.sends[0][1], /aceita várias palavras/);
   assert.match(harness.client.sends[0][1], /!eco oi/);
+  assert.doesNotMatch(harness.client.sends[0][1], /\{prefix\}/);
+});
+
+test('erro de uso troca {prefix} pelo prefixo atual', async (t) => {
+  const code = `
+export default {
+  async setup(ctx) {
+    ctx.commands.register({
+      name: 'eco',
+      description: 'Repete o texto.',
+      menu: 'utilidades',
+      usage: '{prefix}eco <texto>',
+      args: [{ name: 'texto', required: true, rest: true }],
+      async run({ args, reply }) { await reply(args.texto); },
+    });
+  },
+};
+`;
+  const { harness, host } = await startHost(t, {
+    plugins: [['eco', { manifest: manifest('eco'), code }]],
+  });
+
+  await host.handleMessage(message('!eco', { jid: 'any@s.whatsapp.net' }));
+
+  assert.match(harness.client.sends[0][1], /📖 Uso: `!eco <texto>`/);
+  assert.doesNotMatch(harness.client.sends[0][1], /\{prefix\}/);
 });
 
 test('cooldown com reply avisa o tempo restante', async (t) => {
