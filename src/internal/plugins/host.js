@@ -671,8 +671,8 @@ export function createPluginHost({
     cooldowns.set(`${entry.pluginId}:${entry.name}:${senderJid}`, now() + entry.cooldownMs);
   }
 
-  function sendReply(jid, text, quote) {
-    return client.message.send(jid, text, quote ? { quote } : undefined);
+  function sendReply(jid, text, quote, options) {
+    return client.message.send(jid, text, { ...(options ?? {}), ...(quote ? { quote } : {}) });
   }
 
   function downloadMedia(source, options) {
@@ -813,7 +813,7 @@ export function createPluginHost({
 
     const chat = toChat(event.key.remoteJid);
     const sender = toSender(event, chat);
-    const reply = (text) => sendReply(chat.jid, text, event);
+    const reply = (text, options) => sendReply(chat.jid, text, event, options);
 
     if (parsed.name === ADMIN_COMMAND) {
       return admin.run({
@@ -845,7 +845,11 @@ export function createPluginHost({
         senderJids: senderJids(sender),
         senderName: sender.displayName,
         reply,
-        sendMedia: (content) => client.message.send(chat.jid, content, { quote: event }),
+        sendMedia: (content, options) => client.message.send(
+          chat.jid,
+          content,
+          { quote: event, ...(options ?? {}) },
+        ),
       });
     }
 
@@ -869,7 +873,11 @@ export function createPluginHost({
           senderJids: senderJids(sender),
           senderName: sender.displayName,
           reply,
-          sendMedia: (content) => client.message.send(chat.jid, content, { quote: event }),
+          sendMedia: (content, options) => client.message.send(
+            chat.jid,
+            content,
+            { quote: event, ...(options ?? {}) },
+          ),
         });
       }
 

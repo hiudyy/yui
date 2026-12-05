@@ -504,7 +504,7 @@ test('!menu mostra os comandos de submenu no visual da bot antiga', async (t) =>
   await host.handleMessage(message('!menu', { jid: 'any@s.whatsapp.net' }));
 
   assert.match(harness.client.sends[0][1], /╭┈⊰ 🌸/);
-  assert.match(harness.client.sends[0][1], /Olá, Tester!/);
+  assert.match(harness.client.sends[0][1], /Olá, @any!/);
   assert.match(harness.client.sends[0][1], /MENU PRINCIPAL/);
   assert.match(harness.client.sends[0][1], /┊•\.̇𖥨֗💖⭟!menudono/);
   assert.match(harness.client.sends[0][1], /┊•\.̇𖥨֗💖⭟!menuutils/);
@@ -891,7 +891,10 @@ test('!config set menu_media salva foto e !menu envia a imagem', async (t) => {
   assert.equal(content.mimetype, 'image/png');
   assert.deepEqual(content.media, new Uint8Array([1, 2, 3, 4]));
   assert.match(content.caption, /MENU PRINCIPAL/);
-  assert.deepEqual(options, { quote: event });
+  assert.deepEqual(options, {
+    quote: event,
+    mentions: ['5511888888888@s.whatsapp.net'],
+  });
 
   harness.client.sends.length = 0;
 

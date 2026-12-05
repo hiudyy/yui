@@ -18,12 +18,14 @@ function setup({ entries = [], ownerJids = ['owner@s.whatsapp.net'], prefix = '!
     getMenuMedia: () => menuMedia,
   });
   const replies = [];
-  const reply = async (text) => {
+  const calls = [];
+  const reply = async (text, options) => {
     replies.push(text);
+    calls.push({ text, options });
     return text;
   };
 
-  return { menu, replies, reply };
+  return { menu, replies, reply, calls };
 }
 
 const PING = Object.freeze({
@@ -53,7 +55,7 @@ test('menu lista um comando por submenu, sem contagem', async () => {
   await menu.run({ senderJid: 'owner@s.whatsapp.net', reply });
 
   assert.match(replies[0], /╭┈⊰ 🌸 『 \*Yui\* 』/);
-  assert.match(replies[0], /┊Olá, Usuário!/);
+  assert.match(replies[0], /┊Olá, @owner!/);
   assert.match(replies[0], /MENU PRINCIPAL/);
   assert.match(replies[0], /┊•\.̇𖥨֗💖⭟!menudono/);
   assert.match(replies[0], /┊•\.̇𖥨֗💖⭟!menuutils/);
@@ -85,13 +87,14 @@ test('submenus vazios existem mas ficam fora do menu', async () => {
   assert.match(replies[2], /Nenhum comando por aqui ainda/);
 });
 
-test('cabeçalho usa o nome de quem chamou', async () => {
-  const { menu, replies, reply } = setup({ entries: [PING], botName: 'Verde' });
+test('cabeçalho menciona quem chamou em vez de usar o nome', async () => {
+  const { menu, replies, reply, calls } = setup({ entries: [PING], botName: 'Verde' });
 
   await menu.run({ senderJid: 'x@s.whatsapp.net', senderName: 'Ana', reply });
 
   assert.match(replies[0], /『 \*Verde\* 』/);
-  assert.match(replies[0], /Olá, Ana!/);
+  assert.match(replies[0], /Olá, @x!/);
+  assert.deepEqual(calls[0].options.mentions, ['x@s.whatsapp.net']);
 });
 
 test('submenu lista só os comandos, sem descrição', async () => {

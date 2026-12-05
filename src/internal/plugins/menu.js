@@ -104,16 +104,26 @@ export function menuMeta(key, allKeys = [key]) {
   });
 }
 
-function header(botName, userName) {
+/** Reduces a JID to the `@user` token WhatsApp uses for mentions. */
+function mentionLabel(jid) {
+  const user = String(jid ?? '')
+    .split('@')[0]
+    .split(':')[0]
+    .trim();
+
+  return user === '' ? null : `@${user}`;
+}
+
+function header(botName, userLabel) {
   return [
     `╭┈⊰ 🌸 『 *${botName}* 』`,
-    `${EDGE}Olá, ${userName}!`,
+    `${EDGE}Olá, ${userLabel}!`,
     BOTTOM_BORDER,
   ].join('\n');
 }
 
-function formatMain(prefix, botName, userName, groups, keys) {
-  const lines = [header(botName, userName), '', `${TOP_BORDER}${SEPARATOR_ICON} *MENU PRINCIPAL*`, EDGE];
+function formatMain(prefix, botName, userLabel, groups, keys) {
+  const lines = [header(botName, userLabel), '', `${TOP_BORDER}${SEPARATOR_ICON} *MENU PRINCIPAL*`, EDGE];
 
   if (groups.length === 0) {
     lines.push(`${EDGE}🔍 Nenhum comando por aqui ainda.`);
@@ -128,8 +138,8 @@ function formatMain(prefix, botName, userName, groups, keys) {
   return lines.join('\n');
 }
 
-function formatSubmenu(prefix, botName, userName, group) {
-  const lines = [header(botName, userName), '', `${TOP_BORDER}${SEPARATOR_ICON} *${menuTitle(group.menu).toUpperCase()}*`, EDGE];
+function formatSubmenu(prefix, botName, userLabel, group) {
+  const lines = [header(botName, userLabel), '', `${TOP_BORDER}${SEPARATOR_ICON} *${menuTitle(group.menu).toUpperCase()}*`, EDGE];
 
   if (group.items.length === 0) {
     lines.push(
@@ -221,10 +231,11 @@ export function createMenuHandler({
   }
 
   /** Envia o texto com a mídia configurada quando possível; cai no texto se falhar. */
-  async function deliver(text, reply, sendMedia) {
+  async function deliver(text, reply, sendMedia, mentions = []) {
+    const options = mentions.length > 0 ? { mentions } : undefined;
     const media = getMenuMedia?.();
 
-    if (!media || typeof sendMedia !== 'function') return reply(text);
+    if (!media || typeof sendMedia !== 'function') return reply(text, options);
 
     const content = {
       type: media.type,
@@ -236,36 +247,47 @@ export function createMenuHandler({
 
     if (text.length <= CAPTION_LIMIT) {
       try {
-        await sendMedia({ ...content, caption: text });
+        await sendMedia({ ...content, caption: text }, options);
         return null;
       } catch {
-        return reply(text);
+        return reply(text, options);
       }
     }
 
     try {
-      await sendMedia(content);
+      await sendMedia(content, options);
     } catch {
-      return reply(text);
+      return reply(text, options);
     }
 
-    return reply(text);
+    return reply(text, options);
+  }
+
+  function greeting(senderJid, senderName) {
+    return {
+      label: mentionLabel(senderJid) ?? senderName ?? getUserName(),
+      mentions: senderJid ? [senderJid] : [],
+    };
   }
 
   async function run({ senderJid, senderJids, senderName, reply, sendMedia }) {
     const prefix = getPrefix();
     const { groups, keys } = catalogFor(senderJid, senderJids);
-    const text = formatMain(prefix, getBotName(), senderName ?? getUserName(), groups, keys);
+    const { label, mentions } = greeting(senderJid, senderName);
+    const text = formatMain(prefix, getBotName(), label, groups, keys);
 
-    return deliver(text, reply, sendMedia);
+    return deliver(text, reply, sendMedia, mentions);
   }
 
   async function showSubmenu({ key, senderJid, senderJids, senderName, reply, sendMedia }) {
     const prefix = getPrefix();
     const { all, groups, keys } = catalogFor(senderJid, senderJids);
+    const { label, mentions } = greeting(senderJid, senderName);
+    const options = mentions.length > 0 ? { mentions } : undefined;
     const canonical = resolveKey(keys, key);
     const notFound = () => reply(
-      `🤔 Não tem nada em *${key}*.\n\n${formatMain(prefix, getBotName(), senderName ?? getUserName(), groups, keys)}`,
+      `🤔 Não tem nada em *${key}*.\n\n${formatMain(prefix, getBotName(), label, groups, keys)}`,
+      options,
     );
 
     if (!canonical) return notFound();
@@ -274,9 +296,10 @@ export function createMenuHandler({
 
     if (group) {
       return deliver(
-        formatSubmenu(prefix, getBotName(), senderName ?? getUserName(), group),
+        formatSubmenu(prefix, getBotName(), label, group),
         reply,
         sendMedia,
+        mentions,
       );
     }
 
@@ -284,9 +307,10 @@ export function createMenuHandler({
     if (all.some((entry) => entry.menu === canonical)) return notFound();
 
     return deliver(
-      formatSubmenu(prefix, getBotName(), senderName ?? getUserName(), { menu: canonical, items: [] }),
+      formatSubmenu(prefix, getBotName(), label, { menu: canonical, items: [] }),
       reply,
       sendMedia,
+      mentions,
     );
   }
 
