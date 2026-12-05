@@ -643,7 +643,7 @@ test('!ajuda funciona como alias do !help', async (t) => {
   await host.handleMessage(message('!ajuda ping', { jid: 'any@s.whatsapp.net' }));
 
   assert.match(harness.client.sends[0][1], /!help <comando>/);
-  assert.match(harness.client.sends[1][1], /╭┈❁ \*!ping\*/);
+  assert.match(harness.client.sends[1][1], /📖 \*!ping\*/);
 });
 
 test('!help detalha o tutorial passado pelo plugin', async (t) => {
