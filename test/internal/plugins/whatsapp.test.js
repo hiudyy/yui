@@ -123,7 +123,7 @@ test('sendMedia, sendPoll, react e revoke montam o conteúdo', async () => {
   await whatsapp.revoke('g@g.us', target);
 
   assert.deepEqual(client.sends, [
-    ['g@g.us', { type: 'image', media: '/tmp/a.jpg', caption: 'oi' }, undefined],
+    ['g@g.us', { type: 'image', media: '/tmp/a.jpg', caption: 'oi' }, { caption: 'oi' }],
     ['g@g.us', { type: 'poll', name: 'almoço?', options: ['pizza', 'sushi'] }, undefined],
     ['g@g.us', { type: 'reaction', emoji: '👍', target }, undefined],
     ['g@g.us', { type: 'revoke', target }, undefined],
@@ -131,6 +131,22 @@ test('sendMedia, sendPoll, react e revoke montam o conteúdo', async () => {
 
   await assert.rejects(whatsapp.sendPoll('g@g.us', 'x', ['só']), /2 e 12/);
   await assert.rejects(whatsapp.react('g@g.us', null, '👍'), /alvo/);
+});
+
+test('sendMedia repassa quote como opção para o cliente', async () => {
+  const client = createClient();
+  const whatsapp = createWhatsAppFacade({ client });
+  const quote = { key: { id: 'abc', remoteJid: 'g@g.us', fromMe: false }, message: {} };
+
+  await whatsapp.sendSticker('g@g.us', '/tmp/s.webp', { quote, isAnimated: true });
+
+  assert.deepEqual(client.sends, [
+    [
+      'g@g.us',
+      { type: 'sticker', media: '/tmp/s.webp', quote, isAnimated: true },
+      { quote, isAnimated: true },
+    ],
+  ]);
 });
 
 test('markRead, typing, downloadMedia e profile delegam aos coordinators', async () => {

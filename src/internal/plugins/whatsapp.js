@@ -113,7 +113,10 @@ export function createWhatsAppFacade({ client } = {}) {
       throw new TypeError('sendMedia: media é obrigatória.');
     }
 
-    return send(jid, { type, media, ...options });
+    // Content-level fields (e.g. caption, isAnimated) go in the content, while
+    // send-level options (quote, mentions, ...) must reach the client as the
+    // third argument. Passing the same object keeps both paths working.
+    return send(jid, { type, media, ...options }, options);
   }
 
   function mediaSender(type) {
