@@ -46,6 +46,7 @@ const OPTIONAL_HOOKS = ['start', 'stop', 'validateConfig'];
  * @property {readonly string[]} [examples]
  * @property {string} [tutorial]
  * @property {string} [menu] Submenu do `!menu` (default `'geral'`); vira um comando `!menu<atalho>`.
+ * @property {string} [section] Seção exibida dentro do submenu (opcional, até 32 caracteres). Comandos sem seção aparecem primeiro.
  * @property {'dm'|'group'|'both'} [scope]
  * @property {'everyone'|'group_admin'|'owner'} [permission]
  * @property {number} [cooldownMs]

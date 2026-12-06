@@ -28,6 +28,7 @@ test('aplica defaults de scope, permission, cooldown e hidden', () => {
   assert.equal(entry.cooldownMs, 0);
   assert.equal(entry.hidden, false);
   assert.equal(entry.menu, 'geral');
+  assert.equal(entry.section, null);
   assert.equal(entry.tutorial, '');
   assert.equal(entry.args, null);
 });
@@ -49,6 +50,25 @@ test('rejeita menu vazio, longo ou com símbolos', () => {
 
   for (const menu of ['', '   ', 'a'.repeat(25), 'olá!']) {
     assert.throws(() => registry.register('p', { name: 'ping', menu, run }), /menu/);
+  }
+});
+
+test('aceita e normaliza seção do submenu', () => {
+  const entry = createCommandRegistry().register('p', {
+    name: 'ban',
+    menu: 'adm',
+    section: '  👥 Membros  ',
+    run,
+  });
+
+  assert.equal(entry.section, '👥 Membros');
+});
+
+test('rejeita seção inválida', () => {
+  const registry = createCommandRegistry();
+
+  for (const section of ['', '   ', 'a'.repeat(33), 'a\nb', 1]) {
+    assert.throws(() => registry.register('p', { name: 'ping', section, run }), /section/);
   }
 });
 

@@ -1,6 +1,7 @@
 export const RESERVED_COMMAND_NAMES = Object.freeze(['plugins', 'config', 'help', 'ajuda', 'menu', 'update']);
 
 const MENU_PATTERN = /^[\p{L}0-9]{1,24}$/u;
+const SECTION_MAX_LENGTH = 32;
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const SCOPES = new Set(['dm', 'group', 'both']);
@@ -44,6 +45,24 @@ function normalizeAliases(aliases, name) {
   }
 
   return Object.freeze([...seen]);
+}
+
+function normalizeSection(section, name) {
+  if (section === undefined) return null;
+
+  if (typeof section !== 'string') {
+    fail(`comando "${name}": section deve ser uma string.`);
+  }
+
+  const value = section.trim();
+
+  if (value === '' || value.length > SECTION_MAX_LENGTH || /[\r\n]/.test(value)) {
+    fail(
+      `comando "${name}": section deve ter de 1 a ${SECTION_MAX_LENGTH} caracteres, sem quebra de linha.`,
+    );
+  }
+
+  return value;
 }
 
 function normalizeArgs(args) {
@@ -109,6 +128,8 @@ function normalizeDefinition(pluginId, definition) {
     fail(`comando "${name}": tutorial deve ser uma string.`);
   }
 
+  const section = normalizeSection(definition.section, name);
+
   return Object.freeze({
     pluginId,
     name,
@@ -118,6 +139,7 @@ function normalizeDefinition(pluginId, definition) {
     examples: Object.freeze(Array.isArray(definition.examples) ? [...definition.examples] : []),
     tutorial: typeof definition.tutorial === 'string' ? definition.tutorial : '',
     menu,
+    section,
     scope,
     permission,
     cooldownMs,

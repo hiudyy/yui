@@ -274,3 +274,51 @@ test('menu sem mídia continua mandando texto', async () => {
   assert.equal(replies.length, 1);
   assert.match(replies[0], /MENU PRINCIPAL/);
 });
+
+const sectioned = (name, section) => ({
+  name,
+  description: name,
+  menu: 'adm',
+  ...(section ? { section } : {}),
+  run,
+});
+
+test('submenu agrupa comandos em seções na ordem de registro', async () => {
+  const { menu, replies, reply } = setup({
+    entries: [
+      sectioned('promover', '👥 Membros'),
+      sectioned('ban', '👥 Membros'),
+      sectioned('gp', '⚙️ Grupo'),
+      sectioned('avulso'),
+    ],
+  });
+
+  await menu.showSubmenu({ key: 'adm', senderJid: 'x@s.whatsapp.net', reply });
+
+  const text = replies[0];
+
+  assert.match(text, /❁ \*👥 MEMBROS\*/);
+  assert.match(text, /❁ \*⚙️ GRUPO\*/);
+  assert.ok(text.indexOf('!avulso') < text.indexOf('👥 MEMBROS'));
+  assert.ok(text.indexOf('👥 MEMBROS') < text.indexOf('⚙️ GRUPO'));
+  assert.ok(text.indexOf('!ban') < text.indexOf('!promover'));
+  assert.ok(text.indexOf('⚙️ GRUPO') < text.indexOf('!gp'));
+  assert.match(text, /📖 \*Tutorial\*/);
+});
+
+test('submenu com uma seção só continua plano, sem cabeçalho', async () => {
+  const { menu, replies, reply } = setup({
+    entries: [
+      sectioned('antilink', '🔗 Antilink'),
+      sectioned('antilinkgp', '🔗 Antilink'),
+      sectioned('antilinkch', '🔗 Antilink'),
+    ],
+  });
+
+  await menu.showSubmenu({ key: 'adm', senderJid: 'x@s.whatsapp.net', reply });
+
+  assert.doesNotMatch(replies[0], /🔗 \*ANTILINK\*/i);
+  assert.match(replies[0], /!antilink/);
+  assert.match(replies[0], /!antilinkgp/);
+  assert.match(replies[0], /!antilinkch/);
+});

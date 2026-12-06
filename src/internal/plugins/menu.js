@@ -153,10 +153,19 @@ function formatSubmenu(prefix, botName, userLabel, group) {
     return lines.join('\n');
   }
 
-  for (const entry of group.items) {
-    if (entry.name === MENU_PREFIX) continue;
+  const sections = groupBySection(group.items, group.sections ?? []);
 
-    lines.push(`${EDGE}${ITEM_ICON}${prefix}${entry.name}`);
+  for (const [index, section] of sections.entries()) {
+    if (section.title) {
+      if (index > 0) lines.push(EDGE);
+      lines.push(`${EDGE}${SEPARATOR_ICON} *${section.title.toUpperCase()}*`);
+    }
+
+    for (const entry of section.items) {
+      if (entry.name === MENU_PREFIX) continue;
+
+      lines.push(`${EDGE}${ITEM_ICON}${prefix}${entry.name}`);
+    }
   }
 
   lines.push(
@@ -169,6 +178,35 @@ function formatSubmenu(prefix, botName, userLabel, group) {
   return lines.join('\n');
 }
 
+/**
+ * Divide os itens do submenu em seções. Com menos de duas seções o submenu
+ * continua plano (sem cabeçalho), para não repetir o título. Comandos sem
+ * seção aparecem primeiro, também sem cabeçalho.
+ */
+export function groupBySection(items, sections = []) {
+  if (sections.length < 2) return [{ title: null, items: [...items] }];
+
+  const buckets = new Map(sections.map((title) => [title, []]));
+  const loose = [];
+
+  for (const entry of items) {
+    const bucket = entry.section ? buckets.get(entry.section) : null;
+
+    if (bucket) bucket.push(entry);
+    else loose.push(entry);
+  }
+
+  const groups = [];
+
+  if (loose.length > 0) groups.push({ title: null, items: loose });
+
+  for (const [title, list] of buckets) {
+    if (list.length > 0) groups.push({ title, items: list });
+  }
+
+  return groups;
+}
+
 function visibleEntries(entries, owner) {
   return entries.filter((entry) => owner || !entry.hidden);
 }
@@ -177,15 +215,21 @@ export function groupByMenu(entries) {
   const groups = new Map();
 
   for (const entry of entries) {
-    const list = groups.get(entry.menu) ?? [];
-    list.push(entry);
-    groups.set(entry.menu, list);
+    const group = groups.get(entry.menu) ?? { items: [], sections: [] };
+    group.items.push(entry);
+
+    if (entry.section && !group.sections.includes(entry.section)) {
+      group.sections.push(entry.section);
+    }
+
+    groups.set(entry.menu, group);
   }
 
   return [...groups.entries()]
-    .map(([menu, items]) => ({
+    .map(([menu, group]) => ({
       menu,
-      items: [...items].sort((a, b) => a.name.localeCompare(b.name)),
+      items: [...group.items].sort((a, b) => a.name.localeCompare(b.name)),
+      sections: [...group.sections],
     }))
     .sort((a, b) => a.menu.localeCompare(b.menu));
 }
