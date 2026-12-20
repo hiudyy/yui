@@ -94,6 +94,30 @@ test('!ping responde pong via plugin e cita a mensagem', async (t) => {
   assert.equal(host.getPlugin('ping').commandCount, 1);
 });
 
+test('timeoutMs do manifest pode ser maior que o padrão do host', async (t) => {
+  const code = `
+export default {
+  async setup(ctx) {
+    ctx.commands.register({
+      name: 'slow',
+      async run({ reply }) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await reply('ok');
+      },
+    });
+  },
+};
+`;
+  const { harness, host } = await startHost(t, {
+    plugins: [['slow', { manifest: manifest('slow', { timeoutMs: 2000 }), code }]],
+    config: { pluginTimeoutMs: 20 },
+  });
+
+  await host.handleMessage(message('!slow'));
+
+  assert.deepEqual(harness.client.sends.map(([, text]) => text), ['ok']);
+});
+
 test('start hook roda quando a conexão abre', async (t) => {
   const code = `
 export default {

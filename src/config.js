@@ -16,6 +16,7 @@ export const config = Object.freeze({
   connectTimeoutMs: 20_000,
   pluginsDir: resolve('plugins'),
   pluginDbPath: resolve('data/yui.sqlite'),
+  pluginBinariesDir: resolve('data/binaries'),
   pluginsStrict: false,
   pluginTimeoutMs: 10_000,
   pluginWatch: false,

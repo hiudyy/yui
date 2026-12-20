@@ -121,6 +121,12 @@ const OPTIONAL_HOOKS = ['start', 'stop', 'validateConfig'];
  */
 
 /**
+ * @typedef {Object} PluginBinaries
+ * @property {(name: 'ffmpeg'|'ffprobe'|'magick', options?: { configured?: string, download?: boolean }) => Promise<string>} resolve
+ *   Resolve um binário: caminho configurado → global no PATH → cache local → download verificado.
+ */
+
+/**
  * @typedef {Object} PluginContext
  * @property {string} id
  * @property {string} version
@@ -132,6 +138,7 @@ const OPTIONAL_HOOKS = ['start', 'stop', 'validateConfig'];
  * @property {{ on: (type: string, handler: (event: any) => unknown, options?: EventSubscriptionOptions) => () => void, emit: (type: string, payload?: any) => Promise<void> }} events
  * @property {WhatsAppFacade} whatsapp
  * @property {PluginScheduler} scheduler
+ * @property {PluginBinaries} binaries
  * @property {{ name: () => string, ownerName: () => string|null }} bot
  * @property {UiHelpers} ui
  * @property {{ list: () => readonly any[], get: (id: string) => any|null, self: () => any|null, reload: (id: string) => Promise<void>, enable: (id: string) => void, disable: (id: string) => void }} host

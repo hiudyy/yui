@@ -18,6 +18,7 @@ export function createPluginContext({
   whatsapp,
   scheduler,
   bot = {},
+  binaries = null,
   host = null,
   client = null,
   eventTimeout = null,
@@ -48,6 +49,12 @@ export function createPluginContext({
     return events.emit(type, payload, context);
   }
 
+  const binariesFacade = binaries ?? Object.freeze({
+    resolve: async () => {
+      throw new Error('binaries indisponível neste contexto.');
+    },
+  });
+
   return Object.freeze({
     id: pluginId,
     version: manifest?.version ?? '0.0.0',
@@ -70,6 +77,7 @@ export function createPluginContext({
     ui: createUiHelpers(),
     whatsapp,
     scheduler,
+    binaries: binariesFacade,
     host,
     client,
   });

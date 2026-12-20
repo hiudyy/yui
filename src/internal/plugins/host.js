@@ -1,11 +1,13 @@
 import { createAdminHandler, createSettingsAdmin } from './admin.js';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { bindArguments, parseCommandText } from './command-parser.js';
 import { createCommandRegistry } from './commands.js';
+import { createBinaryResolver } from './binaries.js';
 import { createCircuitBreaker } from './errors.js';
 import { createHelpHandler } from './help.js';
 import { createMenuHandler, menuMeta, menuTitle, SUBMENU_KEYS } from './menu.js';
 import { loadPlugin, loadPlugins } from './loader.js';
+import { MAX_TIMEOUT_MS } from './manifest.js';
 import { createPluginConfig } from './plugin-config.js';
 import { createPluginContext } from './context.js';
 import { createPluginDatabase, openPluginDatabase } from './database.js';
@@ -98,6 +100,9 @@ export function createPluginHost({
 
   const pluginsDir = config.pluginsDir;
   const dbPath = config.pluginDbPath;
+  const binariesDir =
+    config.pluginBinariesDir ?? (dbPath ? join(dirname(dbPath), 'binaries') : join(process.cwd(), 'data', 'binaries'));
+  const binaries = createBinaryResolver({ cacheDir: binariesDir, logger });
   const strict = config.pluginsStrict === true;
   const seedEnabled = Object.freeze([...(config.pluginsEnabled ?? ['*'])]);
   const seedDisabled = Object.freeze([...(config.pluginsDisabled ?? [])]);
@@ -176,7 +181,7 @@ export function createPluginHost({
 
   function timeoutFor(record) {
     const manifestTimeout = record?.manifest?.timeoutMs;
-    return Number.isFinite(manifestTimeout) ? Math.min(manifestTimeout, defaultTimeoutMs) : defaultTimeoutMs;
+    return Number.isFinite(manifestTimeout) ? Math.min(manifestTimeout, MAX_TIMEOUT_MS) : defaultTimeoutMs;
   }
 
   function initialEnabled(id) {
@@ -274,6 +279,7 @@ export function createPluginHost({
         events,
         whatsapp: record.whatsapp,
         scheduler: record.scheduler,
+        binaries,
         bot: {
           name: () => currentSettings().botName,
           ownerName: () => currentSettings().ownerName,
