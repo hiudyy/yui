@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   archiveUrl,
   fetchRemoteManifest,
+  formatPluginSource,
   parsePluginSource,
   rawManifestUrl,
   resolveSourceHead,
@@ -165,4 +166,21 @@ test('fetchRemoteManifest busca o plugin.json na subpasta certa', async () => {
 
   assert.equal(text, '{"id":"x"}');
   assert.equal(seenUrl, 'https://raw.githubusercontent.com/o/r/abc123/plugins/x/plugin.json');
+});
+
+test('formatPluginSource reconstrói a fonte com subpasta e ref', () => {
+  const parsed = parsePluginSource('https://github.com/owner/repo');
+
+  assert.equal(
+    formatPluginSource({ parsed, subdir: 'plugins/demo' }),
+    'https://github.com/owner/repo#path=plugins%2Fdemo&ref=main',
+  );
+  assert.equal(
+    formatPluginSource({ parsed, subdir: '' }),
+    'https://github.com/owner/repo#ref=main',
+  );
+  assert.equal(
+    parsePluginSource(formatPluginSource({ parsed, subdir: 'plugins/demo' })).subdir,
+    'plugins/demo',
+  );
 });

@@ -13,9 +13,13 @@ function setup({
   updateInfo = {},
   checkPluginUpdates = null,
   updatePlugin = null,
+  repositories = [{ name: 'oficial', source: 'https://github.com/hiudyy/yui-plugins', official: true }],
+  repositorySource = {},
+  syncResults = {},
 } = {}) {
   const replies = [];
   const seen = calls ?? { reloaded: [], enabled: [], disabled: [], groups: [] };
+  let repoList = [...repositories];
   const admin = createAdminHandler({
     listPlugins: () => plugins,
     getPlugin: (id) => plugins.find((p) => p.id === id) ?? null,
@@ -38,6 +42,25 @@ function setup({
     getPluginUpdateInfo: (id) => updateInfo[id] ?? null,
     checkPluginUpdates,
     updatePlugin,
+    listRepositories: () => repoList,
+    getRepository: (name) => repoList.find((repo) => repo.name === name) ?? null,
+    addRepository: ({ name, source }) => {
+      const repository = { name: name ?? 'novo', source, official: false };
+      repoList = [...repoList, repository];
+      seen.repoAdded = repository;
+      return repository;
+    },
+    removeRepository: (name) => {
+      seen.repoRemoved = name;
+      const exists = repoList.some((repo) => repo.name === name);
+      repoList = repoList.filter((repo) => repo.name !== name);
+      return exists;
+    },
+    resolveRepositorySource: (name, id) => repositorySource[`${name}:${id}`] ?? null,
+    syncRepository: async (name) => {
+      seen.synced = [...(seen.synced ?? []), name];
+      return syncResults[name] ?? { name, sha: 'a'.repeat(40), results: [] };
+    },
   });
 
   const reply = async (text) => {
@@ -498,4 +521,83 @@ test('source define, valida e limpa a fonte', async () => {
   await admin.run({ tokens: ['source', 'ping', 'clear'], senderJid: 'owner@s.whatsapp.net', reply });
   assert.equal(seen.clearedSource, 'ping');
   assert.match(replies[3], /removida/);
+});
+
+test('repo list mostra o oficial e os adicionados', async () => {
+  const { admin, replies, reply } = setup({
+    repositories: [
+      { name: 'oficial', source: 'https://github.com/hiudyy/yui-plugins', official: true },
+      { name: 'meu', source: 'https://github.com/owner/repo', official: false },
+    ],
+  });
+
+  await admin.run({ tokens: ['repo'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.match(replies[0], /Repositórios/);
+  assert.match(replies[0], /\*oficial\*/);
+  assert.match(replies[0], /hiudyy\/yui-plugins/);
+  assert.match(replies[0], /\*meu\*/);
+  assert.match(replies[0], /owner\/repo/);
+});
+
+test('repo add, sync e remove', async () => {
+  const { admin, replies, reply, seen } = setup({
+    syncResults: {
+      oficial: {
+        name: 'oficial',
+        sha: 'a'.repeat(40),
+        results: [{ id: 'ping', upToDate: true, current: '1.0.0' }],
+      },
+    },
+  });
+
+  await admin.run({
+    tokens: ['repo', 'add', 'https://github.com/owner/repo', 'meu'],
+    senderJid: 'owner@s.whatsapp.net',
+    reply,
+  });
+
+  assert.equal(seen.repoAdded.name, 'meu');
+  assert.equal(seen.repoAdded.source, 'https://github.com/owner/repo');
+  assert.match(replies[0], /Repositório \*meu\* adicionado/);
+
+  await admin.run({ tokens: ['repo', 'sync', 'oficial'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.deepEqual(seen.synced, ['oficial']);
+  assert.match(replies[1], /Sincronizando/);
+  assert.match(replies[2], /ping.*já atualizado/);
+
+  await admin.run({ tokens: ['repo', 'remove', 'meu'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.equal(seen.repoRemoved, 'meu');
+  assert.match(replies[3], /removido/);
+});
+
+test('repo add sem URL mostra o uso', async () => {
+  const { admin, replies, reply } = setup();
+
+  await admin.run({ tokens: ['repo', 'add'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.match(replies[0], /Uso:/);
+});
+
+test('source aceita "oficial"', async () => {
+  const resolved = 'https://github.com/hiudyy/yui-plugins#path=plugins%2Fping&ref=main';
+  const { admin, replies, reply, seen } = setup({
+    plugins: [PING],
+    repositorySource: { 'oficial:ping': resolved },
+  });
+
+  await admin.run({ tokens: ['source', 'ping', 'oficial'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.deepEqual(seen.sources, [['ping', resolved]]);
+  assert.match(replies[0], /oficial/);
+});
+
+test('source oficial sem repositório sincronizado ensina o repo sync', async () => {
+  const { admin, replies, reply } = setup({ plugins: [PING] });
+
+  await admin.run({ tokens: ['source', 'ping', 'oficial'], senderJid: 'owner@s.whatsapp.net', reply });
+
+  assert.match(replies[0], /repo sync oficial/);
 });

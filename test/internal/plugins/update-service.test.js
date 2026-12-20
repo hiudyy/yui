@@ -369,3 +369,99 @@ test('service valida dependências obrigatórias', () => {
   assert.throws(() => createPluginUpdateService({ projectDir: '/p', updateDir: '/u' }), /pluginsDir/);
   assert.throws(() => createPluginUpdateService({ projectDir: '/p', pluginsDir: '/p/plugins' }), /updateDir/);
 });
+
+function repoArchive({ demoVersion = '1.2.0', withExtra = true } = {}) {
+  const files = [
+    { path: 'repo-sha/', type: 'dir' },
+    {
+      path: 'repo-sha/plugins/demo/plugin.json',
+      type: 'file',
+      data: JSON.stringify(remoteManifest({ version: demoVersion })),
+    },
+    { path: 'repo-sha/plugins/demo/index.js', type: 'file', data: 'export default { setup() {} };\n// v2\n' },
+  ];
+
+  if (withExtra) {
+    files.push(
+      {
+        path: 'repo-sha/plugins/extra/plugin.json',
+        type: 'file',
+        data: JSON.stringify(remoteManifest({ id: 'extra', version: '0.1.0' })),
+      },
+      { path: 'repo-sha/plugins/extra/index.js', type: 'file', data: 'export default { setup() {} };\n' },
+    );
+  }
+
+  return buildTarGz(files);
+}
+
+function repoFetch(archive, { onDownload = () => {} } = {}) {
+  return async (url) => {
+    if (url.includes('/commits/')) {
+      return {
+        status: 200,
+        ok: true,
+        headers: new Headers(),
+        json: async () => ({ sha: SHA, commit: { message: 'repo nova' } }),
+      };
+    }
+
+    onDownload();
+
+    return {
+      status: 200,
+      ok: true,
+      headers: new Headers(),
+      arrayBuffer: async () => archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength),
+    };
+  };
+}
+
+test('syncRepository baixa o repo uma vez, atualiza existente e instala novo', async (t) => {
+  const fixture = createFixture(t);
+  const db = createFakeDb();
+  const reloaded = [];
+  let downloads = 0;
+  const service = makeService(fixture, {
+    fetchFn: repoFetch(repoArchive(), { onDownload: () => { downloads += 1; } }),
+    reloadPlugin: async (id) => { reloaded.push(id); },
+    db,
+  });
+
+  const result = await service.syncRepository({
+    repository: { name: 'oficial', source: 'https://github.com/owner/repo' },
+  });
+
+  assert.equal(downloads, 1);
+  assert.deepEqual([...reloaded].sort(), ['demo', 'extra']);
+  assert.equal(existsSync(join(fixture.pluginsDir, 'extra', 'index.js')), true);
+
+  const demo = result.results.find((item) => item.id === 'demo');
+  const extra = result.results.find((item) => item.id === 'extra');
+
+  assert.equal(demo.updated, true);
+  assert.equal(demo.to, '1.2.0');
+  assert.equal(extra.isNew, true);
+  assert.equal(extra.to, '0.1.0');
+
+  const recorded = db.kvGet('demo', '_update_source');
+
+  assert.match(recorded.source, /#path=plugins%2Fdemo&ref=main$/);
+  assert.equal(db.kvGet('extra', '_update_source').version, '0.1.0');
+});
+
+test('syncRepository pula plugin já atualizado', async (t) => {
+  const fixture = createFixture(t, { version: '1.2.0' });
+  const reloaded = [];
+  const service = makeService(fixture, {
+    fetchFn: repoFetch(repoArchive({ withExtra: false })),
+    reloadPlugin: async (id) => { reloaded.push(id); },
+  });
+
+  const result = await service.syncRepository({
+    repository: { name: 'oficial', source: 'https://github.com/owner/repo' },
+  });
+
+  assert.equal(result.results[0].upToDate, true);
+  assert.deepEqual(reloaded, []);
+});

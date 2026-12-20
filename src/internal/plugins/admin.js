@@ -124,6 +124,10 @@ function pluginsHelp(prefix) {
     `• *${prefix}plugins updates* (outdated) — vê quais plugins têm versão nova`,
     `• *${prefix}plugins update <id>|all* (up) — atualiza plugins`,
     `• *${prefix}plugins source <id> [url]* — vê/define a fonte de atualização`,
+    `• *${prefix}plugins repo [list]* (repos) — repositórios de plugins`,
+    `• *${prefix}plugins repo add <url> [nome]* — adiciona um repositório`,
+    `• *${prefix}plugins repo remove <nome>* — remove um repositório`,
+    `• *${prefix}plugins repo sync <nome|all>* — puxa os plugins do repositório`,
     `• *${prefix}plugins group <id> on|off* — plugin no grupo atual`,
     `• *${prefix}plugins group list [id]* — estado por grupo`,
     `• *${prefix}plugins help [opção]* — tutorial de cada opção`,
@@ -141,6 +145,9 @@ const PLUGIN_SUBCOMMAND_ALIASES = Object.freeze({
   outdated: 'updates',
   up: 'update',
   origem: 'source',
+  repos: 'repo',
+  repository: 'repo',
+  repositorio: 'repo',
 });
 
 const PLUGIN_TUTORIALS = Object.freeze({
@@ -198,9 +205,15 @@ const PLUGIN_TUTORIALS = Object.freeze({
   }),
   source: Object.freeze({
     title: 'Configurar a fonte de um plugin',
-    body: 'Define de onde o plugin é atualizado. Aceita link do GitHub ou GitLab. Para monorepos com vários plugins, use #path=subpasta (e opcionalmente #ref=branch). Os plugins oficiais ficam em github.com/hiudyy/yui-plugins.',
-    usage: 'plugins source <id> <url>',
-    example: 'plugins source ping https://github.com/hiudyy/yui-plugins#path=plugins/ping',
+    body: 'Define de onde o plugin é atualizado. Aceita link do GitHub ou GitLab. Para monorepos com vários plugins, use #path=subpasta (e opcionalmente #ref=branch). Use "oficial" para apontar direto ao repositório mantido pelo autor.',
+    usage: 'plugins source <id> <url|oficial>',
+    example: 'plugins source ping oficial',
+  }),
+  repo: Object.freeze({
+    title: 'Gerenciar repositórios de plugins',
+    body: 'Um repositório inteiro pode ser cadastrado uma vez e sincronizado: o bot baixa o repo, encontra todos os plugin.json e instala/atualiza cada plugin. O repositório "oficial" já existe e não precisa de link. Depois de sincronizar, cada plugin pode ser atualizado isolado com !plugins update <id> ou tudo com !plugins update all.',
+    usage: 'plugins repo <list|add|remove|sync> ...',
+    example: 'plugins repo sync oficial',
   }),
   group: Object.freeze({
     title: 'Ligar ou desligar num grupo',
@@ -361,6 +374,56 @@ function formatPluginUpdateResult(result) {
   return `✅ Plugin *${result.id}* já está atualizado (${result.from}).`;
 }
 
+function formatRepositories(repositories, prefix) {
+  const lines = ['📚 *Repositórios de plugins*', ''];
+
+  if (repositories.length === 0) lines.push('_Nenhum repositório configurado._');
+
+  for (const repository of repositories) {
+    lines.push(`• *${repository.name}*${repository.official ? ' _(oficial)_' : ''}`);
+    lines.push(`  ${code(repository.source)}`);
+  }
+
+  lines.push('', `Adicionar: *${prefix}plugins repo add <url> [nome]*`);
+  lines.push(`Sincronizar: *${prefix}plugins repo sync <nome|all>*`);
+
+  return lines.join('\n');
+}
+
+function formatRepositorySync(result) {
+  const lines = [`📦 *${result.name}* · ${code(String(result.sha ?? '').slice(0, 7))}`];
+
+  if (!Array.isArray(result.results) || result.results.length === 0) {
+    lines.push('_Nenhum plugin encontrado nesse repositório._');
+    return lines.join('\n');
+  }
+
+  for (const item of result.results) {
+    if (item.error) {
+      lines.push(`❌ *${item.id}*: ${item.reason}`);
+      continue;
+    }
+
+    if (item.skipped) {
+      lines.push(`⏸️ *${item.id}*: ${item.reason}`);
+      continue;
+    }
+
+    if (item.upToDate) {
+      lines.push(`✅ *${item.id}* já atualizado (${item.current})`);
+      continue;
+    }
+
+    lines.push(
+      item.isNew
+        ? `🆕 *${item.id}* instalado (${item.to})`
+        : `⬆️ *${item.id}*: ${item.from} → ${item.to}`,
+    );
+  }
+
+  return lines.join('\n');
+}
+
 function maskValue(value, secret) {
   if (secret) return '••••••';
   if (value === undefined) return '_não definido_';
@@ -424,6 +487,12 @@ export function createAdminHandler({
   getPluginUpdateInfo = null,
   checkPluginUpdates = null,
   updatePlugin = null,
+  listRepositories = null,
+  getRepository = null,
+  addRepository = null,
+  removeRepository = null,
+  resolveRepositorySource = null,
+  syncRepository = null,
 }) {
   function owners() {
     return getOwnerJids() ?? [];
@@ -576,6 +645,82 @@ export function createAdminHandler({
       return reply(lines.join('\n'));
     }
 
+    if (subcommand === 'repo' || subcommand === 'repos' || subcommand === 'repository' || subcommand === 'repositorio') {
+      const action = (id ?? 'list').toLowerCase();
+      const rest = tokens.slice(2);
+
+      if (action === 'list' || action === 'ls') {
+        return reply(formatRepositories(listRepositories?.() ?? [], prefix));
+      }
+
+      if (action === 'add') {
+        const source = rest[0];
+        const name = rest[1];
+
+        if (!source) return reply(`⚠️ Uso: *${prefix}plugins repo add <url> [nome]*`);
+
+        try {
+          const repository = addRepository?.({ source, name });
+
+          return reply(
+            [
+              `✅ Repositório *${repository.name}* adicionado.`,
+              code(repository.source),
+              '',
+              `Sincronize com *${prefix}plugins repo sync ${repository.name}*.`,
+            ].join('\n'),
+          );
+        } catch (error) {
+          return reply(`⚠️ ${error.message}`);
+        }
+      }
+
+      if (action === 'remove' || action === 'rm' || action === 'delete') {
+        const name = rest[0];
+
+        if (!name) return reply(`⚠️ Uso: *${prefix}plugins repo remove <nome>*`);
+
+        try {
+          const removed = removeRepository?.(name);
+
+          return reply(
+            removed ? `🗑️ Repositório *${name}* removido.` : `🔍 Repositório não encontrado: *${name}*`,
+          );
+        } catch (error) {
+          return reply(`⚠️ ${error.message}`);
+        }
+      }
+
+      if (action === 'sync' || action === 'pull' || action === 'update') {
+        if (typeof syncRepository !== 'function') {
+          return reply('❌ Sincronização de repositórios indisponível neste bot.');
+        }
+
+        const target = rest[0] ?? 'all';
+        const targets = target === 'all'
+          ? (listRepositories?.() ?? [])
+          : [getRepository?.(target)].filter(Boolean);
+
+        if (targets.length === 0) return reply(`🔍 Repositório não encontrado: *${target}*`);
+
+        await reply(`⏳ Sincronizando ${targets.map((repository) => `*${repository.name}*`).join(', ')}...`);
+
+        const lines = [];
+
+        for (const repository of targets) {
+          try {
+            lines.push(formatRepositorySync(await syncRepository(repository.name)));
+          } catch (error) {
+            lines.push(`❌ *${repository.name}*: ${error.message}`);
+          }
+        }
+
+        return reply(lines.join('\n\n'));
+      }
+
+      return reply(`🤔 Opção desconhecida: *${action}*\n\n${pluginsHelp(prefix)}`);
+    }
+
     if (subcommand === 'source' || subcommand === 'origem') {
       if (!id) return reply(`⚠️ Uso: *${prefix}plugins source <id> [url|clear]*`);
 
@@ -600,6 +745,27 @@ export function createAdminHandler({
       if (value === 'clear' || value === '--clear') {
         clearPluginSource?.(id);
         return reply(`🗑️ Fonte de *${id}* removida.`);
+      }
+
+      if (value.toLowerCase() === 'oficial' || value.toLowerCase() === 'official') {
+        const resolved = resolveRepositorySource?.('oficial', id);
+
+        if (!resolved) {
+          return reply(
+            `⚠️ Não achei *${id}* no repositório oficial. Rode *${prefix}plugins repo sync oficial* primeiro.`,
+          );
+        }
+
+        setPluginSource?.(id, resolved);
+
+        return reply(
+          [
+            `✅ Fonte de *${id}* definida para o oficial:`,
+            code(resolved),
+            '',
+            `Envie *${prefix}plugins updates* para verificar.`,
+          ].join('\n'),
+        );
       }
 
       try {

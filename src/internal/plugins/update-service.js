@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { compareVersions, isNewerVersion } from '../update/version.js';
 import { downloadArchive } from '../update/source.js';
 import { extractTarGzTo } from '../update/tar.js';
-import { archiveUrl, fetchRemoteManifest, parsePluginSource, resolveSourceHead } from '../update/forge.js';
+import { archiveUrl, fetchRemoteManifest, formatPluginSource, parsePluginSource, resolveSourceHead } from '../update/forge.js';
 import { parseManifest } from './manifest.js';
 
 const MANIFEST_FILE = 'plugin.json';
@@ -415,6 +415,97 @@ export function createPluginUpdateService({
     return true;
   }
 
+  async function installStaged({
+    id,
+    stagedPluginDir,
+    remote,
+    pluginSource,
+    parsed,
+    sha,
+    localVersion = null,
+    notes = '',
+  }) {
+    const target = pluginDir(id);
+    const existing = existsSync(target);
+
+    // Wait for in-flight command executions before touching the files.
+    if (existing && typeof drainPlugin === 'function') {
+      try {
+        await drainPlugin(id, { timeoutMs: DRAIN_WAIT_MS, pollMs: DRAIN_POLL_MS });
+      } catch (error) {
+        logger?.warn?.(`[plugins] drain de "${id}" não concluiu: ${error.message}`);
+      }
+    }
+
+    const backupDir = existing
+      ? join(trashRoot, `${id}-${new Date(now()).toISOString().replace(/[:.]/g, '-')}`)
+      : null;
+
+    if (backupDir) {
+      cleanTrash(id);
+      mkdirSync(trashRoot, { recursive: true });
+      movePath(target, backupDir);
+    }
+
+    try {
+      movePath(stagedPluginDir, target);
+    } catch (error) {
+      if (backupDir) movePath(backupDir, target);
+      throw new PluginUpdateError(`falha ao instalar os arquivos novos: ${error.message}`, { step: 'swap' });
+    }
+
+    try {
+      if (typeof reloadPlugin === 'function') await reloadPlugin(id);
+    } catch (error) {
+      if (backupDir) {
+        const restored = await rollback({ id, backupDir });
+
+        throw new PluginUpdateError(
+          restored
+            ? `o plugin novo falhou ao carregar (${error.message}); a versão anterior foi restaurada.`
+            : `o plugin novo falhou ao carregar (${error.message}); o rollback também falhou, confira plugins/.trash.`,
+          { step: 'reload', rolledBack: restored },
+        );
+      }
+
+      rmSync(target, { recursive: true, force: true });
+      throw new PluginUpdateError(
+        `o plugin novo falhou ao carregar (${error.message}); nada foi mantido.`,
+        { step: 'reload' },
+      );
+    }
+
+    if (db && typeof db.kvSet === 'function' && pluginSource) {
+      try {
+        db.kvSet(id, SOURCE_KV_KEY, {
+          source: pluginSource,
+          forge: parsed.forge,
+          projectPath: parsed.projectPath,
+          ref: parsed.ref,
+          subdir: parsed.subdir || null,
+          sha,
+          version: remote.version,
+          updatedAt: now(),
+        });
+      } catch (error) {
+        logger?.warn?.(`[plugins] não consegui registrar a fonte de "${id}": ${error.message}`);
+      }
+    }
+
+    if (backupDir) rmSync(backupDir, { recursive: true, force: true });
+
+    return {
+      updated: true,
+      id,
+      from: localVersion ?? '0.0.0',
+      to: remote.version,
+      isNew: localVersion === null,
+      sha,
+      notes: typeof notes === 'string' ? notes.slice(0, 400) : '',
+      source: parsed,
+    };
+  }
+
   async function runApply({ id, manifest: manifestOverride = null }) {
     const local = manifestOverride ?? readLocalManifest(id);
 
@@ -476,79 +567,158 @@ export function createPluginUpdateService({
       throw new PluginUpdateError(`falha ao preparar o plugin novo: ${error.message}`, { step: 'staging' });
     }
 
-    const target = pluginDir(id);
-
-    if (!existsSync(target)) {
+    try {
+      return await installStaged({
+        id,
+        stagedPluginDir,
+        remote,
+        pluginSource: resolvedSource,
+        parsed,
+        sha: head.sha,
+        localVersion: local.version,
+        notes: head.notes,
+      });
+    } finally {
       rmSync(stagingDir, { recursive: true, force: true });
-      throw new PluginUpdateError(`plugin "${id}" não existe mais em disco.`, { step: 'preflight' });
     }
+  }
 
-    // Wait for in-flight command executions before touching the files.
-    if (typeof drainPlugin === 'function') {
+  function findPluginDirs(root, { maxDepth = 5 } = {}) {
+    const skip = new Set(['node_modules', '.git', '.tmp', 'test', 'tests', 'examples', 'docs', 'coverage']);
+    const found = [];
+
+    function walk(dir, relative, depth) {
+      if (depth > maxDepth) return;
+
+      let entries;
+
       try {
-        await drainPlugin(id, { timeoutMs: DRAIN_WAIT_MS, pollMs: DRAIN_POLL_MS });
-      } catch (error) {
-        logger?.warn?.(`[plugins] drain de "${id}" não concluiu: ${error.message}`);
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+
+      if (entries.some((entry) => entry.isFile() && entry.name === MANIFEST_FILE)) {
+        found.push({ dir, relative });
+        return;
+      }
+
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.') || skip.has(entry.name)) continue;
+
+        walk(join(dir, entry.name), relative ? `${relative}/${entry.name}` : entry.name, depth + 1);
       }
     }
 
-    const backupDir = join(trashRoot, `${id}-${new Date(now()).toISOString().replace(/[:.]/g, '-')}`);
+    walk(root, '', 0);
 
-    cleanTrash(id);
-    mkdirSync(trashRoot, { recursive: true });
-    movePath(target, backupDir);
+    return found;
+  }
 
-    try {
-      movePath(stagedPluginDir, target);
-    } catch (error) {
-      movePath(backupDir, target);
-      rmSync(stagingDir, { recursive: true, force: true });
-      throw new PluginUpdateError(`falha ao instalar os arquivos novos: ${error.message}`, { step: 'swap' });
+  /**
+   * Pulls every plugin from one repository in a single archive download.
+   * New plugins are installed; existing ones are only replaced when the
+   * remote version is newer (or `force`).
+   */
+  async function syncRepository({ repository, ids = null, force = false } = {}) {
+    if (!repository || typeof repository.source !== 'string' || repository.source === '') {
+      throw new TypeError('syncRepository: repository.source é obrigatório.');
     }
+
+    const parsed = parsePluginSource(repository.source);
+    const head = await resolveSourceHead({ parsed, fetchFn });
+    const slug = String(repository.name ?? 'repo')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-');
+    const stagingDir = join(stagingRoot, `repo-${slug}-${now()}`);
+    const results = [];
+    const seen = new Set();
 
     rmSync(stagingDir, { recursive: true, force: true });
+    mkdirSync(stagingDir, { recursive: true });
 
     try {
-      if (typeof reloadPlugin === 'function') await reloadPlugin(id);
-    } catch (error) {
-      const restored = await rollback({ id, backupDir });
+      const download = await downloadArchive({ url: archiveUrl(parsed, head.sha), fetchFn });
 
-      throw new PluginUpdateError(
-        restored
-          ? `o plugin novo falhou ao carregar (${error.message}); a versão anterior foi restaurada.`
-          : `o plugin novo falhou ao carregar (${error.message}); o rollback também falhou, confira plugins/.trash.`,
-        { step: 'reload', rolledBack: restored },
-      );
-    }
+      extractTarGzTo(download.buffer, stagingDir);
 
-    if (db && typeof db.kvSet === 'function') {
-      try {
-        db.kvSet(id, SOURCE_KV_KEY, {
-          source: resolvedSource,
-          forge: parsed.forge,
-          projectPath: parsed.projectPath,
-          ref: parsed.ref,
-          subdir: parsed.subdir || null,
-          sha: head.sha,
-          version: remote.version,
-          updatedAt: now(),
-        });
-      } catch (error) {
-        logger?.warn?.(`[plugins] não consegui registrar a fonte de "${id}": ${error.message}`);
+      const base = parsed.subdir ? join(stagingDir, parsed.subdir) : stagingDir;
+
+      for (const candidate of findPluginDirs(base)) {
+        let remote;
+
+        try {
+          remote = parseManifest(readFileSync(join(candidate.dir, MANIFEST_FILE), 'utf8'));
+        } catch (error) {
+          results.push({
+            id: candidate.relative || candidate.dir,
+            error: true,
+            reason: `plugin.json inválido: ${error.message}`,
+          });
+          continue;
+        }
+
+        const id = remote.id;
+
+        if (seen.has(id)) continue;
+        seen.add(id);
+
+        if (Array.isArray(ids) && !ids.includes(id)) continue;
+
+        if (updating.has(id)) {
+          results.push({ id, skipped: true, reason: 'já existe um update em andamento.' });
+          continue;
+        }
+
+        const local = readLocalManifest(id);
+
+        if (local && !force && !isNewerVersion(remote.version, local.version)) {
+          results.push({ id, upToDate: true, current: local.version, remote: remote.version });
+          continue;
+        }
+
+        const current = hostVersion();
+
+        if (remote.minHostVersion && current && compareVersions(current, remote.minHostVersion) < 0) {
+          results.push({
+            id,
+            error: true,
+            reason: `exige o bot ${remote.minHostVersion}+ (atual ${current}).`,
+          });
+          continue;
+        }
+
+        const relative = parsed.subdir
+          ? `${parsed.subdir}/${candidate.relative}`.replace(/^\/+/, '')
+          : candidate.relative;
+        const pluginSource = formatPluginSource({ parsed, subdir: relative });
+
+        updating.add(id);
+
+        try {
+          results.push(
+            await installStaged({
+              id,
+              stagedPluginDir: candidate.dir,
+              remote,
+              pluginSource,
+              parsed: parsePluginSource(pluginSource),
+              sha: head.sha,
+              localVersion: local?.version ?? null,
+              notes: head.notes,
+            }),
+          );
+        } catch (error) {
+          results.push({ id, error: true, reason: error.message });
+        } finally {
+          updating.delete(id);
+        }
       }
+    } finally {
+      rmSync(stagingDir, { recursive: true, force: true });
     }
 
-    rmSync(backupDir, { recursive: true, force: true });
-
-    return {
-      updated: true,
-      id,
-      from: local.version,
-      to: remote.version,
-      sha: head.sha,
-      notes: typeof head.notes === 'string' ? head.notes.slice(0, 400) : '',
-      source: parsed,
-    };
+    return { name: repository.name, sha: head.sha, results };
   }
 
   async function apply({ id, manifest = null } = {}) {
@@ -596,5 +766,5 @@ export function createPluginUpdateService({
     };
   }
 
-  return Object.freeze({ check, checkAll, apply, sourceInfo });
+  return Object.freeze({ check, checkAll, apply, sourceInfo, syncRepository });
 }

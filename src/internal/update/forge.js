@@ -186,8 +186,7 @@ export function rawManifestUrl(parsed, sha) {
 }
 
 /** Archive URL pinned to `sha` (no release assets needed). */
-export function archiveUrl(parsed, sha) {
-  if (!parsed?.forge) throw new TypeError('archiveUrl: parsed é obrigatório.');
+export function archiveUrl(parsed, sha) {  if (!parsed?.forge) throw new TypeError('archiveUrl: parsed é obrigatório.');
   if (typeof sha !== 'string' || sha === '') throw new TypeError('archiveUrl: sha é obrigatório.');
 
   if (parsed.forge === 'github') {
@@ -195,6 +194,22 @@ export function archiveUrl(parsed, sha) {
   }
 
   return `https://${parsed.host}/api/v4/projects/${encodeURIComponent(parsed.projectPath)}/repository/archive.tar.gz?sha=${encodeURIComponent(sha)}`;
+}
+
+/** Rebuilds a plugin source URL pinned to a subfolder and ref. */
+export function formatPluginSource({ parsed, subdir = '' } = {}) {
+  if (!parsed?.forge) throw new TypeError('formatPluginSource: parsed é obrigatório.');
+
+  const base = parsed.forge === 'github'
+    ? `https://github.com/${parsed.projectPath}`
+    : `https://${parsed.host}/${parsed.projectPath}`;
+  const params = new URLSearchParams();
+  const path = sanitizeSubdir(subdir);
+
+  if (path) params.set('path', path);
+  params.set('ref', parsed.ref);
+
+  return `${base}#${params.toString()}`;
 }
 
 /**

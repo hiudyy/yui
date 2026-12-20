@@ -20,6 +20,8 @@ import { createScheduler } from './scheduler.js';
 import { DEFAULT_SETTINGS, createSettingsStore } from './settings.js';
 import { createUpdateCommand } from './update-command.js';
 import { createPluginUpdateService } from './update-service.js';
+import { createRepositoryStore } from './repositories.js';
+import { formatPluginSource, parsePluginSource } from '../update/forge.js';
 import { runWithTimeout } from './timeout.js';
 import { applyPrefix, code } from './ui.js';
 import { createWhatsAppFacade } from './whatsapp.js';
@@ -154,6 +156,7 @@ export function createPluginHost({
   });
 
   let db = null;
+  let repositories = null;
   let settings = null;
   let settingsAdmin = null;
   let updateCommand = null;
@@ -582,6 +585,7 @@ export function createPluginHost({
 
     started = true;
     db = openPluginDatabase({ path: dbPath, now });
+    repositories = createRepositoryStore({ db, now });
     settings = createSettingsStore({ db, defaults: settingsDefaults, onChange: emitSettingsChanged, now });
     settingsAdmin = createSettingsAdmin({ settings, downloadMedia });
     updateCommand = createUpdateCommand({
@@ -927,6 +931,42 @@ export function createPluginHost({
     updatePlugin: (id) => {
       if (!pluginUpdates) throw new Error('Atualização de plugins indisponível.');
       return pluginUpdates.apply({ id });
+    },
+    listRepositories: () => repositories?.list() ?? [],
+    getRepository: (name) => repositories?.get(name) ?? null,
+    addRepository: ({ name, source }) => {
+      if (!repositories) throw new Error('Repositórios indisponíveis.');
+      return repositories.add({ name, source });
+    },
+    removeRepository: (name) => {
+      if (!repositories) throw new Error('Repositórios indisponíveis.');
+      return repositories.remove(name);
+    },
+    resolveRepositorySource: (name, pluginId) => {
+      const repository = repositories?.get(name);
+
+      if (!repository) return null;
+
+      const parsed = parsePluginSource(repository.source);
+      const installed = pluginUpdates?.sourceInfo(pluginId)?.installed;
+
+      if (installed?.source && installed.projectPath === parsed.projectPath) {
+        return installed.source;
+      }
+
+      if (name !== 'oficial') return null;
+
+      const prefix = parsed.subdir ? `${parsed.subdir}/` : '';
+
+      return formatPluginSource({ parsed, subdir: `${prefix}plugins/${pluginId}` });
+    },
+    syncRepository: (name, options = {}) => {
+      const repository = repositories?.get(name);
+
+      if (!repository) throw new Error(`repositório não encontrado: ${name}`);
+      if (!pluginUpdates) throw new Error('Atualização de plugins indisponível.');
+
+      return pluginUpdates.syncRepository({ repository, ...options });
     },
   });
 
